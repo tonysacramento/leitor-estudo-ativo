@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.19</title>
+  <title>Leitor de Estudo Ativo • Versão 9.20</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -316,6 +316,9 @@
     @media (prefers-reduced-motion: reduce) { .dup-arrow { animation: none; } }
     .dup-card { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 16px; max-width: 520px; width: 100%; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
     .dup-card p { margin: .4em 0; }
+    .card-lite { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 6px; }
+    a.btn-link { display: inline-block; text-decoration: none; border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; font-weight: 650; color: var(--text); background: var(--surface); }
+    #edLinkUrl { width: 100%; box-sizing: border-box; }
     .login-steps { margin: 6px 0 4px 1.2em; padding: 0; }
     .login-steps li { margin: 2px 0; }
     .merge-pick { display: grid; gap: 6px; margin: 8px 0; padding: 10px; border: 2px dashed var(--primary); border-radius: 12px; }
@@ -573,7 +576,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.19</div>
+      <div class="eyebrow">Estudo com áudio • v9.20</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -609,6 +612,12 @@
           <button type="button" class="primary" id="edUpload">📄 Anexar edital (PDF)</button>
           <select id="edFromLib" aria-label="Usar um edital da biblioteca"><option value="">…ou escolha um arquivo da biblioteca</option></select>
           <button type="button" id="edPasteBtn">📋 Colar o texto do edital</button>
+          <button type="button" id="edLinkBtn">🔗 Colar o link do edital</button>
+        </div>
+        <div id="edLinkBox" class="ed-paste" hidden>
+          <input type="url" id="edLinkUrl" inputmode="url" placeholder="https://… (link do PDF do edital ou da página do concurso)" aria-label="Link do edital">
+          <div class="toolbar"><button type="button" class="primary" id="edLinkGo">🔎 Buscar o edital</button></div>
+          <div id="edLinkOut"></div>
         </div>
         <div id="edPasteBox" class="ed-paste" hidden>
           <textarea id="edPasteText" rows="8" placeholder="Cole aqui o texto do edital (de preferência com o quadro de vagas e o conteúdo programático)."></textarea>
@@ -5003,10 +5012,77 @@ ${slice}
     sel.replaceChildren(new Option('…ou escolha um arquivo da biblioteca', ''), ...lib.docs.filter(d => !d.pending).map(d => new Option(`${d.name} (${colOf(d)})`, d.id)));
     sel.value = cur;
   }
+  // 🔗 Edital por link: tenta baixar direto. Muitos sites não deixam outro site baixar os arquivos deles (bloqueio do navegador);
+  // nesse caso o app abre o link para a pessoa salvar o PDF e anexar com um toque.
+  $('edLinkBtn').addEventListener('click', () => { const b = $('edLinkBox'); b.hidden = !b.hidden; if (!b.hidden) $('edLinkUrl').focus(); });
+  function edLinkFallback(url, why) {
+    const out = $('edLinkOut');
+    out.replaceChildren(el('div', { class: 'card-lite' },
+      el('p', { text: `O site não deixou o app baixar o arquivo direto${why ? ` (${why})` : ''}. Faça em 2 toques:` }),
+      el('ol', { class: 'login-steps' },
+        el('li', { text: 'Toque em “Abrir o edital” e salve/baixe o PDF no aparelho.' }),
+        el('li', { text: 'Volte aqui e toque em “📄 Anexar o PDF baixado”.' })),
+      el('div', { class: 'toolbar' },
+        el('a', { class: 'btn-link primary', href: url, target: '_blank', rel: 'noopener noreferrer', text: '↗ Abrir o edital' }),
+        el('button', { type: 'button', text: '📄 Anexar o PDF baixado', onclick: () => $('edFile').click() }))));
+    edStatus('Abra o link, baixe o PDF e anexe com o botão acima.', true);
+  }
+  async function edFromUrl(raw) {
+    let url;
+    try { url = new URL(String(raw).trim()); if (!/^https?:$/.test(url.protocol)) throw 0; } catch (_) { edStatus('Cole um link completo, começando com https://', true); return; }
+    $('edLinkOut').replaceChildren();
+    edStatus('Buscando o edital no link…');
+    let res;
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 45000);
+      res = await fetch(url.href, { signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }); clearTimeout(t);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+    } catch (e) { edLinkFallback(url.href, !navigator.onLine ? 'sem internet' : e?.name === 'AbortError' ? 'demorou demais' : ''); return; }
+    try {
+      const buf = await res.arrayBuffer();
+      const head = new TextDecoder('latin1').decode(new Uint8Array(buf.slice(0, 5)));
+      const type = res.headers.get('content-type') || '';
+      const name = decodeURIComponent(url.pathname.split('/').pop() || 'edital') .replace(/\.pdf$/i, '') + '.pdf';
+      if (head === '%PDF-' || /pdf/i.test(type)) {
+        const f = new File([buf], name, { type: 'application/pdf' });
+        edStatus(`Lendo ${name}…`);
+        const result = await readFile(f, state.importJob);
+        if (!result?.text?.trim()) throw new Error('o PDF não tem texto legível (pode ser digitalizado)');
+        const doc = libAdd(name, result, 'Editais');
+        $('edLinkBox').hidden = true; $('edLinkUrl').value = '';
+        await edLoadText(result.text, name, doc.id);
+        return;
+      }
+      // Página HTML: procura os PDFs de edital nela; se não houver, usa o texto da página.
+      const html = new TextDecoder(/charset=([\w-]+)/i.exec(type)?.[1] || 'utf-8').decode(buf);
+      const dom = new DOMParser().parseFromString(html, 'text/html');
+      const pdfs = [...dom.querySelectorAll('a[href]')].map(a => { try { return { href: new URL(a.getAttribute('href'), url.href).href, label: (a.textContent || '').replace(/\s+/g, ' ').trim() }; } catch (_) { return null; } })
+        .filter(x => x && /\.pdf(\?|#|$)/i.test(x.href) && /^https?:/.test(x.href))
+        .filter((x, i, arr) => arr.findIndex(y => y.href === x.href) === i);
+      pdfs.sort((a, b) => (/edital/i.test(b.label + b.href) ? 1 : 0) - (/edital/i.test(a.label + a.href) ? 1 : 0));
+      if (pdfs.length) {
+        $('edLinkOut').replaceChildren(el('div', { class: 'card-lite' },
+          el('p', { text: `Achei ${pdfs.length} PDF(s) nesta página. Toque no edital (de preferência o de abertura, “Edital nº 1”):` }),
+          ...pdfs.slice(0, 12).map(x => el('button', { type: 'button', class: 'vaga-btn', onclick: () => edFromUrl(x.href) },
+            el('span', { text: '📄 ' + (x.label || decodeURIComponent(x.href.split('/').pop())).slice(0, 120) })))));
+        edStatus('Escolha o PDF do edital na lista.');
+        return;
+      }
+      dom.querySelectorAll('script,style,nav,header,footer,noscript').forEach(n => n.remove());
+      const text = (dom.body?.innerText || dom.body?.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (text.length < 1500) { edStatus('A página não tem o texto do edital nem links para o PDF. Abra o link do PDF e cole aqui.', true); return; }
+      const doc = libAdd((dom.title || url.hostname).slice(0, 100), { text, pdfPages: null, ignored: [] }, 'Editais');
+      $('edLinkBox').hidden = true; $('edLinkUrl').value = '';
+      await edLoadText(text, doc.name, doc.id);
+    } catch (e) { edStatus('Erro ao ler o edital do link: ' + (e?.message || e), true); }
+  }
+  $('edLinkGo').addEventListener('click', () => edFromUrl($('edLinkUrl').value));
+  $('edLinkUrl').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); edFromUrl($('edLinkUrl').value); } });
   $('edPasteBtn').addEventListener('click', () => { const b = $('edPasteBox'); b.hidden = !b.hidden; if (!b.hidden) $('edPasteText').focus(); });
   $('edPasteText').addEventListener('input', () => { const n = $('edPasteText').value.trim().length; $('edPasteCount').textContent = n ? `${n.toLocaleString('pt-BR')} caracteres` : ''; });
   $('edPasteGo').addEventListener('click', async () => {
     const text = $('edPasteText').value.trim();
+    if (/^https?:\/\/\S+$/i.test(text)) { $('edPasteBox').hidden = true; $('edPasteText').value = ''; $('edLinkBox').hidden = false; $('edLinkUrl').value = text; return edFromUrl(text); } // colou um link
     if (text.length < 300) { edStatus('Cole o texto do edital (parece curto demais).', true); return; }
     // Guarda também na biblioteca, numa pasta própria, sem mexer no arquivo aberto.
     const n = lib.docs.filter(d => /^Edital colado/.test(d.name)).length + 1;
