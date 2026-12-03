@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.20</title>
+  <title>Leitor de Estudo Ativo • Versão 9.21</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -576,7 +576,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.20</div>
+      <div class="eyebrow">Estudo com áudio • v9.21</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3338,6 +3338,39 @@ ${blocos}
     }
     return li;
   }
+  // ---------- 📂 Subpastas: mover uma pasta para dentro de outra (nome "Pai › Filha") ----------
+  const colParent = c => { const i = c.lastIndexOf(' › '); return i < 0 ? '' : c.slice(0, i); };
+  const colLeaf = c => { const i = c.lastIndexOf(' › '); return i < 0 ? c : c.slice(i + 3); };
+  function libMoveCol(col, parent) {
+    if (parent === col || (parent && parent.startsWith(col + ' › '))) { status('Não dá para colocar uma pasta dentro dela mesma.', true); return; }
+    const newName = parent ? `${parent} › ${colLeaf(col)}` : colLeaf(col);
+    if (newName === col) return;
+    const ren = c => c === col ? newName : c.startsWith(col + ' › ') ? newName + c.slice(col.length) : c;
+    const cols = libCols();
+    const moved = cols.filter(c => c === col || c.startsWith(col + ' › ')).map(ren);
+    let rest = cols.filter(c => c !== col && !c.startsWith(col + ' › ')).filter(c => !moved.includes(c));
+    // as subpastas ficam logo abaixo da pasta-mãe (depois das que já estavam dentro dela)
+    let at = rest.length;
+    if (parent) { const p = rest.indexOf(parent); if (p >= 0) { at = p + 1; while (at < rest.length && rest[at].startsWith(parent + ' › ')) at++; } }
+    rest.splice(at, 0, ...moved);
+    for (const d of lib.docs) { const c = colOf(d), n = ren(c); if (n !== c) { d.col = n; libDb.put(d); } }
+    const open = lib.meta.open || {}; for (const k of Object.keys(open)) { const n = ren(k); if (n !== k) { open[n] = open[k]; delete open[k]; } }
+    if (parent) open[parent] = true;
+    if (lib.meta.col) lib.meta.col = ren(lib.meta.col);
+    lib.meta.cols = rest;
+    lib.docs = rest.flatMap(c => lib.docs.filter(d => colOf(d) === c)).concat(lib.docs.filter(d => !rest.includes(colOf(d))));
+    libSaveMeta(true); libRender(true);
+    status(parent ? `📂 “${colLeaf(col)}” agora é uma subpasta de “${parent}”.` : `📂 “${colLeaf(col)}” voltou a ser uma pasta principal.`);
+  }
+  function libMoveColMenu(col, holder) {
+    const cols = libCols().filter(c => c !== col && !c.startsWith(col + ' › '));
+    const sel = el('select', { 'aria-label': `Mover a pasta “${col}” para dentro de outra`, class: 'lib-movesel' },
+      el('option', { value: '', text: '📂 Mover esta pasta para dentro de…' }),
+      ...(colParent(col) ? [el('option', { value: '\u0000', text: '⬆ Tirar de dentro (virar pasta principal)' })] : []),
+      ...cols.filter(c => c !== colParent(col)).map(c => el('option', { value: c, text: c })));
+    sel.addEventListener('change', () => { if (sel.value) libMoveCol(col, sel.value === '\u0000' ? '' : sel.value); });
+    holder.replaceChildren(sel); sel.focus();
+  }
   // ---------- Arrastar para reorganizar: arquivo para outra posição ou outra pasta; pasta para outra posição ----------
   function libPlaceDoc(id, target) {
     const doc = libDoc(id); if (!doc) return;
@@ -3384,7 +3417,13 @@ ${blocos}
         else if (group && !item) { mark = group.querySelector('.lib-ghead'); mark.classList.add('drop-into'); drop = { col: group.dataset.col }; }
       } else {
         const group = under?.closest('#libList .lib-group');
-        if (group && group.dataset.col !== key) { mark = group.querySelector('.lib-ghead'); mark.classList.add('drop-before'); drop = { beforeCol: group.dataset.col }; }
+        if (group && group.dataset.col !== key) {
+          const head = group.querySelector('.lib-ghead'), r = head.getBoundingClientRect();
+          mark = head;
+          // metade de cima do título: antes da pasta; metade de baixo: para dentro (subpasta)
+          if (e.clientY > r.top + r.height * 0.45 && e.clientY < r.bottom + 6 && !group.dataset.col.startsWith(key + ' › ')) { mark.classList.add('drop-into'); drop = { intoCol: group.dataset.col }; }
+          else { mark.classList.add('drop-before'); drop = { beforeCol: group.dataset.col }; }
+        }
       }
     };
     const end = () => {
@@ -3392,7 +3431,7 @@ ${blocos}
       scrollV = 0; ghost.remove(); srcEl.classList.remove('lib-dragging');
       const d = drop; clear();
       if (!d) return;
-      if (kind === 'doc') libPlaceDoc(key, d); else libPlaceCol(key, d.beforeCol);
+      if (kind === 'doc') libPlaceDoc(key, d); else if (d.intoCol) libMoveCol(key, d.intoCol); else libPlaceCol(key, d.beforeCol);
     };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
   }
@@ -3463,6 +3502,7 @@ ${blocos}
     for (const col of libCols()) {
       const open = !!lib.meta.open[col];
       const g = document.createElement('li'); g.className = 'lib-group' + (open ? ' open' : ''); g.dataset.col = col;
+      { let depth = 0, c = col; while (colParent(c) && libCols().includes(colParent(c))) { depth++; c = colParent(c); } if (depth) g.style.marginLeft = Math.min(depth, 4) * 16 + 'px'; }
       const gh = libGroupHead(col, open);
       const gg = Object.assign(document.createElement('button'), { type: 'button', className: 'lib-grip lib-ggrip', textContent: '⠿', title: 'Arrastar a pasta para outra posição' });
       gg.setAttribute('aria-label', `Arrastar a pasta ${col}`);
@@ -3476,6 +3516,9 @@ ${blocos}
           az.addEventListener('click', () => libSortAZ(col));
           sub.append(az);
         }
+        const mvHold = el('div', { class: 'lib-colmove' });
+        mvHold.append(el('button', { type: 'button', class: 'lib-colsort', text: '📂 Mover esta pasta para dentro de outra', onclick: () => libMoveColMenu(col, mvHold) }));
+        sub.append(mvHold);
         docs.forEach(d => sub.append(libItem(d, true)));
         if (!docs.length) sub.append(Object.assign(document.createElement('li'), { className: 'hint', textContent: 'Pasta vazia: use ＋ Arquivos ou 📁 Pasta com ela aberta.' }));
         const delAll = document.createElement('button'); delAll.type = 'button'; delAll.className = 'lib-delall';
@@ -4625,7 +4668,9 @@ ${t.text}
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'lib-gbtn';
     btn.setAttribute('aria-expanded', String(open));
     const title = document.createElement('strong');
-    title.append(Object.assign(document.createElement('span'), { className: 'lib-caret', textContent: '▸' }), ` 📁 ${col}`);
+    const isSub = colParent(col) && libCols().includes(colParent(col));
+    title.append(Object.assign(document.createElement('span'), { className: 'lib-caret', textContent: '▸' }), isSub ? ` ↳ 📁 ${colLeaf(col)}` : ` 📁 ${col}`);
+    if (isSub) btn.title = col;
     const meta = document.createElement('span'); meta.className = 'lib-meta';
     meta.textContent = `${docs.length} ${docs.length === 1 ? 'arquivo' : 'arquivos'}`
       + (pending ? ` • ⏳ ${lib.preparingCol === col ? `preparando (${docs.length - pending}/${docs.length})` : `${pending} a preparar`}` : '')
