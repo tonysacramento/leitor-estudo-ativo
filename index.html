@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.21</title>
+  <title>Leitor de Estudo Ativo • Versão 9.22</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -576,7 +576,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.21</div>
+      <div class="eyebrow">Estudo com áudio • v9.22</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3520,7 +3520,7 @@ ${blocos}
         mvHold.append(el('button', { type: 'button', class: 'lib-colsort', text: '📂 Mover esta pasta para dentro de outra', onclick: () => libMoveColMenu(col, mvHold) }));
         sub.append(mvHold);
         docs.forEach(d => sub.append(libItem(d, true)));
-        if (!docs.length) sub.append(Object.assign(document.createElement('li'), { className: 'hint', textContent: 'Pasta vazia: use ＋ Arquivos ou 📁 Pasta com ela aberta.' }));
+        if (!docs.length) sub.append(Object.assign(document.createElement('li'), { className: 'hint', textContent: libCols().some(c => c.startsWith(col + ' › ')) ? 'Os arquivos estão nas subpastas logo abaixo (↳).' : 'Pasta vazia: use ＋ Arquivos ou 📁 Pasta com ela aberta.' }));
         const delAll = document.createElement('button'); delAll.type = 'button'; delAll.className = 'lib-delall';
         delAll.textContent = `🗑 Apagar a pasta inteira (${docs.length} ${docs.length === 1 ? 'arquivo' : 'arquivos'})`;
         delAll.addEventListener('click', () => {
@@ -3621,6 +3621,13 @@ ${blocos}
       });
       for (const doc of saved) if (!libDoc(doc.id)) lib.docs.push(doc);
     }
+    // Organiza o que já existe: "TRF3 › Material diário" passa a ficar dentro da pasta "TRF3"; o edital do concurso vai junto.
+    try {
+      if (ed.data.concurso && ed.data.docId) { const d = libDoc(ed.data.docId); if (d && colOf(d) === 'Editais') { d.col = edCol('Edital'); libDb.put(d); libDropEmpty('Editais'); } }
+      if (ed.data.concurso && libCols().some(c => /› (Material diário|Livros do dia|Revisões)$/.test(c))) edCol('Material diário');
+      for (const c of libCols()) { const m = /^(.+) › (Material diário|Livros do dia|Revisões|Edital)$/.exec(c); if (m) libEnsureSub(m[1], c); }
+      lib.docs = libCols().flatMap(c => lib.docs.filter(d => colOf(d) === c));
+    } catch (e) { console.warn('pastas', e); }
     libRender(true);
     const last = libDoc(lib.meta.activeId);
     if (last && !els.textInput.value.trim() && !lib.activeId) {
@@ -4845,6 +4852,34 @@ ${t.text}
   const prevLibHook2 = hooks.lib;
   hooks.lib = index => { prevLibHook2?.(index); const d = libDoc(lib.activeId); if (d && lib.meta.col !== colOf(d)) { lib.meta.col = colOf(d); (lib.meta.open ||= {})[colOf(d)] = true; } };
 
+  // ---------- 📁 Tudo do concurso numa pasta só: "TRF3 › Material diário", "TRF3 › Edital"… ----------
+  const colKey = s => plain(s).replace(/ /g, '');
+  function edBaseCol() {
+    const org = String(ed.data.concurso?.orgao || ed.data.concurso?.nome || 'Concurso').replace(/\s*›\s*/g, ' ').trim().slice(0, 40);
+    // se você já tem uma pasta com esse nome (ex.: "TRF 3" para "TRF3"), usa a sua
+    return libCols().find(c => !c.includes(' › ') && colKey(c) === colKey(org)) || org;
+  }
+  function libEnsureSub(base, full) {
+    const cols = libCols();
+    if (!cols.includes(base)) cols.push(base);
+    if (!cols.includes(full)) {
+      let at = cols.indexOf(base) + 1; while (at < cols.length && cols[at].startsWith(base + ' › ')) at++;
+      cols.splice(at, 0, full);
+    }
+    lib.meta.cols = cols; libSaveMeta(true);
+  }
+  function libDropEmpty(col) { if (!lib.docs.some(d => colOf(d) === col)) { lib.meta.cols = (lib.meta.cols || []).filter(c => c !== col); libSaveMeta(true); libRender(true); } }
+  function edCol(sub) {
+    const base = edBaseCol(), full = `${base} › ${sub}`;
+    // materiais antigos do mesmo concurso com outro nome de pasta (ex.: "TRF3 › …" com a sua pasta "TRF 3") vão junto
+    for (const c of libCols()) {
+      const i = c.indexOf(' › '); if (i < 0) continue;
+      const top = c.slice(0, i);
+      if (top !== base && colKey(top) === colKey(base) && !libCols().includes(top)) libMoveCol(c, base);
+    }
+    libEnsureSub(base, full);
+    return full;
+  }
   // ===================== 🎯 Meu concurso: edital → vagas → cronograma → estudo do dia =====================
   const ed = {
     statusEl: $('edStatus'), busy: false,
@@ -4903,6 +4938,7 @@ ${slice}
 """`, 'Lendo o edital e listando as vagas');
     if (!data) return;
     ed.data.concurso = data.concurso || {};
+    { const d = libDoc(docId); if (d && colOf(d) === 'Editais') { libPlaceDoc(d.id, { col: edCol('Edital') }); libDropEmpty('Editais'); } } // o edital vai para a pasta do concurso
     ed.data.vagas = (data.vagas || []).filter(v => v && (v.cargo || v.especialidade)).map((v, i) => ({ ...v, id: v.id || 'v' + (i + 1) }));
     edSave(); edRenderVagas();
     if (ed.data.vagas.length) { edStatus(`${ed.data.vagas.length} vagas encontradas. Escolha a sua para ver os detalhes.`); return; }
@@ -5538,7 +5574,7 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
       parts.push(part);
     }
     const text = parts.join('\n\n');
-    const col = `${(ed.data.concurso?.orgao || 'Concurso').slice(0, 40)} › Material diário`;
+    const col = edCol('Material diário');
     const doc = libAdd(`${(opt.day || ed.data.view).split('-').reverse().slice(0, 2).join('/')} • ${block.materia}: ${data.titulo || block.topicos[0]}`.slice(0, 120), { text, pdfPages: null, ignored: [], images: figs }, col);
     block.docId = doc.id; edSave();
     if (!figs.length) { try { await addFigures(doc, { noReload: true, statusEl: ed.statusEl, say: edStatus, label: `Criando os esquemas de “${block.materia}”` }); } catch (_) {} } // a IA às vezes pula as figuras
@@ -5624,7 +5660,7 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
     const when = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
     const names = groups.map(g => g.materia);
     const title = `${p.formato === 'historia' ? '📖 História' : '🔁 Revisão'} ${when} • ${names.length === 1 ? names[0] : names.length + ' matérias'}`.slice(0, 110);
-    const col = `${(ed.data.concurso?.orgao || 'Concurso').slice(0, 40)} › Revisões`;
+    const col = edCol('Revisões');
     let text;
     if (p.formato === 'historia') {
       const budget = Math.floor(60000 / groups.length);
@@ -5852,9 +5888,9 @@ ${material}
     const dd = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
     const open = async (its, listen) => {
       const sec = chosenSection(its);
-      const doc = sec ? libAdd(`${its[0].b.materia} • ${sec.title}`.slice(0, 120), { text: `## ${sec.title}\n\n${sec.text}`, pdfPages: null, ignored: [] }, `${(ed.data.concurso?.orgao || 'Concurso').slice(0, 40)} › Livros do dia`)
+      const doc = sec ? libAdd(`${its[0].b.materia} • ${sec.title}`.slice(0, 120), { text: `## ${sec.title}\n\n${sec.text}`, pdfPages: null, ignored: [] }, edCol('Livros do dia'))
         : its.length === 1 ? libDoc(its[0].b.docId)
-        : libAdd(`📚 ${label} ${dd} • ${its.length} matérias`.slice(0, 120), { text: its.map(bookPartText).join('\n\n'), pdfPages: null, ignored: [] }, `${(ed.data.concurso?.orgao || 'Concurso').slice(0, 40)} › Livros do dia`);
+        : libAdd(`📚 ${label} ${dd} • ${its.length} matérias`.slice(0, 120), { text: its.map(bookPartText).join('\n\n'), pdfPages: null, ignored: [] }, edCol('Livros do dia'));
       if (doc.id !== its[0]?.b.docId) saveSetting('bookparts-' + doc.id, JSON.stringify(its.map(it => it.b.docId)));
       await libSwitch(doc.id, { quiet: true });
       openBook();
