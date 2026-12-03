@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.22</title>
+  <title>Leitor de Estudo Ativo • Versão 9.23</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -576,7 +576,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.22</div>
+      <div class="eyebrow">Estudo com áudio • v9.23</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3357,10 +3357,38 @@ ${blocos}
     const open = lib.meta.open || {}; for (const k of Object.keys(open)) { const n = ren(k); if (n !== k) { open[n] = open[k]; delete open[k]; } }
     if (parent) open[parent] = true;
     if (lib.meta.col) lib.meta.col = ren(lib.meta.col);
+    if (ed.data.baseCol && ren(ed.data.baseCol) !== ed.data.baseCol) { ed.data.baseCol = ren(ed.data.baseCol); edSave(); }
     lib.meta.cols = rest;
     lib.docs = rest.flatMap(c => lib.docs.filter(d => colOf(d) === c)).concat(lib.docs.filter(d => !rest.includes(colOf(d))));
     libSaveMeta(true); libRender(true);
     status(parent ? `📂 “${colLeaf(col)}” agora é uma subpasta de “${parent}”.` : `📂 “${colLeaf(col)}” voltou a ser uma pasta principal.`);
+  }
+  // ✏️ Renomear pasta: troca só o nome dela; subpastas e arquivos vão junto.
+  function libRenameCol(col, leaf) {
+    leaf = String(leaf || '').replace(/\s*[›\/>]\s*/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!leaf || leaf === colLeaf(col)) return false;
+    const parent = colParent(col), newName = parent ? `${parent} › ${leaf}` : leaf;
+    const join = libCols().includes(newName);
+    const ren = c => c === col ? newName : c.startsWith(col + ' › ') ? newName + c.slice(col.length) : c;
+    const cols = []; for (const c of libCols()) { const n = ren(c); if (!cols.includes(n)) cols.push(n); }
+    for (const d of lib.docs) { const c = colOf(d), n = ren(c); if (n !== c) { d.col = n; libDb.put(d); } }
+    const open = lib.meta.open || {}; for (const k of Object.keys(open)) { const n = ren(k); if (n !== k) { open[n] = open[k]; delete open[k]; } }
+    if (lib.meta.col) lib.meta.col = ren(lib.meta.col);
+    if (ed.data.baseCol && ren(ed.data.baseCol) !== ed.data.baseCol) { ed.data.baseCol = ren(ed.data.baseCol); edSave(); }
+    lib.meta.cols = cols;
+    lib.docs = cols.flatMap(c => lib.docs.filter(d => colOf(d) === c)).concat(lib.docs.filter(d => !cols.includes(colOf(d))));
+    libSaveMeta(true); libRender(true);
+    status(join ? `“${colLeaf(col)}” foi juntada com a pasta “${leaf}”, que já existia.` : `✏️ Pasta renomeada para “${leaf}”.`);
+    return true;
+  }
+  function libRenameMenu(col, holder) {
+    const inp = el('input', { type: 'text', value: colLeaf(col), 'aria-label': `Novo nome da pasta “${colLeaf(col)}”`, maxlength: '60' });
+    const go = () => { if (!libRenameCol(col, inp.value)) libRender(true); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } else if (e.key === 'Escape') libRender(true); });
+    holder.replaceChildren(el('div', { class: 'lib-row' }, inp,
+      el('button', { type: 'button', class: 'primary', text: '✓ Salvar', onclick: go }),
+      el('button', { type: 'button', text: '✕', 'aria-label': 'Cancelar', onclick: () => libRender(true) })));
+    inp.focus(); inp.select();
   }
   function libMoveColMenu(col, holder) {
     const cols = libCols().filter(c => c !== col && !c.startsWith(col + ' › '));
@@ -3518,7 +3546,9 @@ ${blocos}
         }
         const mvHold = el('div', { class: 'lib-colmove' });
         mvHold.append(el('button', { type: 'button', class: 'lib-colsort', text: '📂 Mover esta pasta para dentro de outra', onclick: () => libMoveColMenu(col, mvHold) }));
-        sub.append(mvHold);
+        const rnHold = el('div', { class: 'lib-colmove' });
+        rnHold.append(el('button', { type: 'button', class: 'lib-colsort', text: '✏️ Renomear esta pasta', onclick: () => libRenameMenu(col, rnHold) }));
+        sub.append(rnHold, mvHold);
         docs.forEach(d => sub.append(libItem(d, true)));
         if (!docs.length) sub.append(Object.assign(document.createElement('li'), { className: 'hint', textContent: libCols().some(c => c.startsWith(col + ' › ')) ? 'Os arquivos estão nas subpastas logo abaixo (↳).' : 'Pasta vazia: use ＋ Arquivos ou 📁 Pasta com ela aberta.' }));
         const delAll = document.createElement('button'); delAll.type = 'button'; delAll.className = 'lib-delall';
@@ -4855,6 +4885,7 @@ ${t.text}
   // ---------- 📁 Tudo do concurso numa pasta só: "TRF3 › Material diário", "TRF3 › Edital"… ----------
   const colKey = s => plain(s).replace(/ /g, '');
   function edBaseCol() {
+    if (ed.data.baseCol && libCols().includes(ed.data.baseCol)) return ed.data.baseCol; // pasta do concurso (mesmo se renomeada)
     const org = String(ed.data.concurso?.orgao || ed.data.concurso?.nome || 'Concurso').replace(/\s*›\s*/g, ' ').trim().slice(0, 40);
     // se você já tem uma pasta com esse nome (ex.: "TRF 3" para "TRF3"), usa a sua
     return libCols().find(c => !c.includes(' › ') && colKey(c) === colKey(org)) || org;
@@ -4871,6 +4902,7 @@ ${t.text}
   function libDropEmpty(col) { if (!lib.docs.some(d => colOf(d) === col)) { lib.meta.cols = (lib.meta.cols || []).filter(c => c !== col); libSaveMeta(true); libRender(true); } }
   function edCol(sub) {
     const base = edBaseCol(), full = `${base} › ${sub}`;
+    if (ed.data.baseCol !== base) { ed.data.baseCol = base; edSave(); }
     // materiais antigos do mesmo concurso com outro nome de pasta (ex.: "TRF3 › …" com a sua pasta "TRF 3") vão junto
     for (const c of libCols()) {
       const i = c.indexOf(' › '); if (i < 0) continue;
