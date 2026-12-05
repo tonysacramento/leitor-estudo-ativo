@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.25</title>
+  <title>Leitor de Estudo Ativo • Versão 9.26</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -327,6 +327,8 @@
     .mk-bar .mk-main { font-size: 1.05rem; padding: 11px 14px; }
     .mk-bar button[hidden] { display: none; }
     .mk-bar button { background: #fffdf8; color: #2b2620; border: 0; border-radius: 10px; padding: 9px 11px; font-weight: 650; font-size: .95rem; }
+    .mat-off > summary { opacity: .55; }
+    .mat .mat-on { width: 1.15em; height: 1.15em; vertical-align: -2px; }
     .login-steps { margin: 6px 0 4px 1.2em; padding: 0; }
     .login-steps li { margin: 2px 0; }
     .merge-pick { display: grid; gap: 6px; margin: 8px 0; padding: 10px; border: 2px dashed var(--primary); border-radius: 12px; }
@@ -584,7 +586,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.25</div>
+      <div class="eyebrow">Estudo com áudio • v9.26</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -5097,13 +5099,25 @@ ${slice}
       card.append(el('h4', { text: 'Provas e etapas' }));
       const et = el('ul'); d.etapas.forEach(e => et.append(el('li', {}, el('strong', { text: (e.nome || '') + (e.carater ? ` (${e.carater})` : '') + ': ' }), e.detalhes || ''))); card.append(et);
     }
+    // ☑ Quais matérias entram no cronograma (ex.: só as específicas)
+    const setAll = fn => { d.materias.forEach(m => { m.off = !fn(m); }); edSave(); edRenderDetail(); const n = d.materias.filter(m => !m.off).length; edStatus(`${n} de ${d.materias.length} matérias vão para o cronograma. Toque em “Gerar cronograma” para refazer.`); };
+    const nOn = d.materias.filter(m => !m.off).length;
+    card.append(el('h4', { text: `Matérias no cronograma: ${nOn} de ${d.materias.length}` }),
+      el('div', { class: 'q-actions' },
+        el('button', { type: 'button', text: '✓ Todas', onclick: () => setAll(() => true) }),
+        el('button', { type: 'button', text: '🎯 Só específicas', onclick: () => setAll(m => m.grupo === 'especificos') }),
+        el('button', { type: 'button', text: '📘 Só gerais', onclick: () => setAll(m => m.grupo !== 'especificos') })),
+      el('p', { class: 'hint', text: 'Ou marque/desmarque cada matéria na caixinha ao lado do nome.' }));
     for (const [g, label] of [['gerais', 'Conhecimentos gerais'], ['especificos', 'Conhecimentos específicos']]) {
       const mats = d.materias.filter(m => m.grupo === g);
       if (!mats.length) continue;
       card.append(el('h4', { text: `${label} (${mats.length})` }));
       for (const m of mats) {
         const extra = [m.questoes && `${m.questoes} questões`, m.peso && `peso ${m.peso}`, `${m.topicos.length} tópicos`, d.merged && m.vagasDe && (m.vagasDe.length > 1 ? '🔗 cai nas duas provas' : `só: ${m.vagasDe[0]}`)].filter(Boolean).join(' • ');
-        const det = el('details', { class: 'mat' }, el('summary', {}, m.nome, el('span', { class: 'grp-tag', text: extra })));
+        const cb = Object.assign(el('input', { type: 'checkbox', class: 'mat-on', 'aria-label': `Incluir ${m.nome} no cronograma` }), { checked: !m.off });
+        cb.addEventListener('click', e => e.stopPropagation());
+        cb.addEventListener('change', () => { m.off = !cb.checked; edSave(); edRenderDetail(); });
+        const det = el('details', { class: 'mat' + (m.off ? ' mat-off' : '') }, el('summary', {}, cb, ' ', m.nome, el('span', { class: 'grp-tag', text: m.off ? 'fora do cronograma' : extra })));
         const tl = el('ul'); m.topicos.forEach(t => tl.append(el('li', { text: t }))); det.append(tl);
         card.append(det);
       }
@@ -5313,7 +5327,8 @@ ${section}
     const isReview = i => (i + 1) % 7 === 0;
     const blockDays = studyDates.filter((_, i) => !isReview(i)).length;
     const totalSlots = blockDays * slots;
-    const mats = d.materias.filter(m => m.topicos.length).map(m => ({ nome: m.nome, grupo: m.grupo, w: (Number(m.questoes) || 5) * (Number(m.peso) || 1) * (m.grupo === 'especificos' ? 1.2 : 1), topics: m.topicos }));
+    const mats = d.materias.filter(m => m.topicos.length && !m.off).map(m => ({ nome: m.nome, grupo: m.grupo, w: (Number(m.questoes) || 5) * (Number(m.peso) || 1) * (m.grupo === 'especificos' ? 1.2 : 1), topics: m.topicos }));
+    if (!mats.length && d.materias.some(m => m.off)) { edStatus('Nenhuma matéria marcada: marque pelo menos uma no cartão da vaga.', true); return; }
     if (!mats.length) { edStatus('A vaga ainda não tem tópicos: use “🔄 Buscar conteúdo programático no edital” no cartão da vaga.', true); return; }
     const T = mats.reduce((a, m) => a + m.topics.length, 0);
     // Teoria ocupa ~60% do tempo; o resto vira rodadas de questões e revisão dos mesmos tópicos.
@@ -5403,7 +5418,7 @@ ${section}
     });
     finalDates.forEach((date, i) => {
       plan.days[date] = i % 2 === 0
-        ? [{ tipo: 'simulado', materia: 'Simulado', topicos: ['Simulado completo cronometrado no formato da prova', 'Corrija e anote os erros'] }]
+        ? [{ tipo: 'simulado', materia: 'Simulado', topicos: [d.materias.some(m => m.off) ? 'Simulado cronometrado só com as matérias do cronograma' : 'Simulado completo cronometrado no formato da prova', 'Corrija e anote os erros'] }]
         : [{ tipo: 'revisão final', materia: 'Revisão geral', topicos: ['Revise resumos e flashcards', 'Releia os erros do simulado'] }];
     });
     const left = queue.length - q;
@@ -5411,7 +5426,7 @@ ${section}
     $('edSetup').open = false; edRenderToday();
     const espN = Object.values(plan.days).flat().filter(b => b.grupo === 'especificos').length, allN = Object.values(plan.days).flat().filter(b => b.grupo).length;
     const shareTxt = share != null && allN ? ` Tempo: ${Math.round(espN / allN * 100)}% específicas e ${100 - Math.round(espN / allN * 100)}% gerais (${shareWhy}).` : '';
-    edStatus(`Cronograma criado: ${dates.length} dias de estudo até ${exam.toLocaleDateString('pt-BR')}, ${slots} bloco(s) de ~1h por dia.${shareTxt}${per > 1 ? ` ${per} tópicos por bloco (muitos tópicos para o tempo disponível).` : ''}${left ? ` ⚠ ${left} blocos não couberam: aumente as horas ou os dias.` : ''}`);
+    edStatus(`Cronograma criado: ${dates.length} dias de estudo até ${exam.toLocaleDateString('pt-BR')}, ${slots} bloco(s) de ~1h por dia.${d.materias.some(m => m.off) ? ` Só as ${mats.length} matérias marcadas.` : ''}${shareTxt}${per > 1 ? ` ${per} tópicos por bloco (muitos tópicos para o tempo disponível).` : ''}${left ? ` ⚠ ${left} blocos não couberam: aumente as horas ou os dias.` : ''}`);
   }
   $('edMakePlan').addEventListener('click', edMakePlan);
 
