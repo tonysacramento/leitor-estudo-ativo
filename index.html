@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.26</title>
+  <title>Leitor de Estudo Ativo • Versão 9.27</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -586,7 +586,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.26</div>
+      <div class="eyebrow">Estudo com áudio • v9.27</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -4900,9 +4900,20 @@ ${t.text}
 
   // ---------- 📁 Tudo do concurso numa pasta só: "TRF3 › Material diário", "TRF3 › Edital"… ----------
   const colKey = s => plain(s).replace(/ /g, '');
+  // Nome curto e estável para a pasta: "TRF3 (Tribunal Regional…)" → "TRF3"; "Tribunal Regional… (TRF3)" → "TRF3".
+  function edShortName(raw) {
+    let t = String(raw || '').replace(/\s*›\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    const inPar = /\(([^)]{2,14})\)/.exec(t)?.[1]?.trim();
+    const before = t.split('(')[0].trim();
+    if (before && before.length <= 20) t = before;
+    else if (inPar && /[A-Z]{2,}/.test(inPar)) t = inPar;
+    else if (before) t = before;
+    if (t.length > 40) t = t.slice(0, 40).replace(/\s+\S*$/, '').replace(/\s+(de|da|do|das|dos|e)$/i, '');
+    return t || 'Concurso';
+  }
   function edBaseCol() {
     if (ed.data.baseCol && libCols().includes(ed.data.baseCol)) return ed.data.baseCol; // pasta do concurso (mesmo se renomeada)
-    const org = String(ed.data.concurso?.orgao || ed.data.concurso?.nome || 'Concurso').replace(/\s*›\s*/g, ' ').trim().slice(0, 40);
+    const org = edShortName(ed.data.concurso?.orgao || ed.data.concurso?.nome || 'Concurso');
     // se você já tem uma pasta com esse nome (ex.: "TRF 3" para "TRF3"), usa a sua
     return libCols().find(c => !c.includes(' › ') && colKey(c) === colKey(org)) || org;
   }
@@ -6694,14 +6705,25 @@ ${t.text}
     if (data?.app !== 'leitor-estudo-ativo') { bkpStatus('Este arquivo não é um backup do Leitor de Estudo Ativo.', true); return; }
     const when = new Date(data.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
     const scopeTxt = Array.isArray(data.scope) ? ` das pastas ${data.scope.join(', ')}` : '';
-    if (!(await askConfirm(`Restaurar o backup${scopeTxt} de ${when} com ${data.docs.length} arquivos?\n\nArquivos com o mesmo nome serão substituídos pela versão do backup. O que só existe neste aparelho continua aqui.`, '📥 Restaurar', 'Cancelar'))) { bkpStatus('Restauração cancelada.'); return; }
+    const replace = !!data.replace && !Array.isArray(data.scope);
+    const ask = replace
+      ? `Este é um backup ORGANIZADO de ${when} com ${data.docs.length} arquivos.\n\nEle SUBSTITUI a biblioteca deste aparelho: arquivos que não estão nele (cópias repetidas) serão apagados daqui. Se quiser garantia, faça antes um 💾 Salvar backup do jeito que está.`
+      : `Restaurar o backup${scopeTxt} de ${when} com ${data.docs.length} arquivos?\n\nArquivos com o mesmo nome serão substituídos pela versão do backup. O que só existe neste aparelho continua aqui.`;
+    if (!(await askConfirm(ask, replace ? '📥 Substituir pela versão organizada' : '📥 Restaurar', 'Cancelar'))) { bkpStatus('Restauração cancelada.'); return; }
     bkpStatus('Restaurando…');
     const bm = data.libMeta || (() => { try { return JSON.parse(data.settings?.['leitor-ativo-lib-meta'] || '{}'); } catch (_) { return {}; } })();
     for (const [k, v] of Object.entries(data.settings || {})) if (k !== 'leitor-ativo-lib-meta') try { localStorage.setItem(k, v); } catch (_) {}
     // Biblioteca: junta posições, pastas e ordem do backup com as deste aparelho.
     const lm = lib.meta;
+    if (replace) {
+      const keep = new Set((data.docs || []).map(d => d.id));
+      for (const d of lib.docs) if (!keep.has(d.id)) { await libDb.del(d.id); await libDb.delFile(d.id); await libDb.delImagesOf(d.id); }
+      lib.docs = lib.docs.filter(d => keep.has(d.id));
+      lm.cols = []; lm.pos = {}; lm.done = {}; lm.open = {};
+    }
     lm.pos = { ...(lm.pos || {}), ...(bm.pos || {}) }; lm.done = { ...(lm.done || {}), ...(bm.done || {}) };
-    lm.cols = [...new Set([...(lm.cols || []), ...(bm.cols || [])])];
+    lm.cols = replace ? [...(bm.cols || [])] : [...new Set([...(lm.cols || []), ...(bm.cols || [])])];
+    if (replace && bm.col) lm.col = bm.col;
     lm.order = [...new Set([...(lib.docs.map(d => d.id)), ...(bm.order || [])])];
     try { localStorage.setItem('leitor-ativo-lib-meta', JSON.stringify(lm)); } catch (_) {}
     for (const d of data.docs || []) await libDb.put(await unpackVal(d));
