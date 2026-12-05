@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.27</title>
+  <title>Leitor de Estudo Ativo • Versão 9.28</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -327,6 +327,10 @@
     .mk-bar .mk-main { font-size: 1.05rem; padding: 11px 14px; }
     .mk-bar button[hidden] { display: none; }
     .mk-bar button { background: #fffdf8; color: #2b2620; border: 0; border-radius: 10px; padding: 9px 11px; font-weight: 650; font-size: .95rem; }
+    .multi-bar { border: 2px solid var(--primary); border-radius: 12px; padding: 10px; margin: 6px 0; display: grid; gap: 6px; list-style: none; }
+    .lib-item.selecting .lib-open { border: 1px dashed var(--border); }
+    .lib-item.picked .lib-open { outline: 2px solid var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+    .lib-check { font-size: 1.1em; }
     .mat-off > summary { opacity: .55; }
     .mat .mat-on { width: 1.15em; height: 1.15em; vertical-align: -2px; }
     .login-steps { margin: 6px 0 4px 1.2em; padding: 0; }
@@ -586,7 +590,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.27</div>
+      <div class="eyebrow">Estudo com áudio • v9.28</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3320,6 +3324,8 @@ ${blocos}
     const bar = document.createElement('div'); bar.className = 'lib-bar';
     bar.append(Object.assign(document.createElement('div'), { style: `width:${pct}%` }));
     open.append(name, meta, bar);
+    const selecting = withActions && lib.selCol && lib.selCol === colOf(doc);
+    if (selecting) { li.classList.add('selecting'); if (lib.sel.has(doc.id)) li.classList.add('picked'); name.prepend(Object.assign(document.createElement('span'), { className: 'lib-check', textContent: lib.sel.has(doc.id) ? '☑ ' : '☐ ' })); open.setAttribute('aria-pressed', String(lib.sel.has(doc.id))); }
     if (withActions) {
       const arts = libArtifacts(doc);
       if (arts.length) {
@@ -3329,6 +3335,7 @@ ${blocos}
       }
     }
     open.addEventListener('click', () => {
+      if (selecting) { lib.sel.has(doc.id) ? lib.sel.delete(doc.id) : lib.sel.add(doc.id); libRender(true); return; }
       if (active) { if (bk.open) { bkSheets(null); bkChrome(false); } else if (window.innerWidth < 1180) libDrawer(false); return; }
       libSwitch(doc.id, { autoplay: state.mode === 'playing' });
       if (bk.open) { bkSheets(null); bkChrome(false); }
@@ -3414,6 +3421,114 @@ ${blocos}
       ...cols.filter(c => c !== colParent(col)).map(c => el('option', { value: c, text: c })));
     sel.addEventListener('change', () => { if (sel.value) libMoveCol(col, sel.value === '\u0000' ? '' : sel.value); });
     holder.replaceChildren(sel); sel.focus();
+  }
+  // ---------- ☑ Vários arquivos → um podcast ou um resumo em áudio ----------
+  // Seleciona arquivos de uma pasta; se o texto todo for grande, a IA resume cada um primeiro e depois junta (cabe no limite).
+  lib.sel = new Set(); lib.selCol = null;
+  function libSelStart(col) { lib.selCol = col; lib.sel = new Set(); libRender(true); }
+  function libSelStop() { lib.selCol = null; lib.sel = new Set(); libRender(true); }
+  function libSelBar(col, docs) {
+    const n = lib.sel.size;
+    const st = el('p', { class: 'hint multi-status', id: 'multiStatus', role: 'status' });
+    const btn = (text, kind, primary) => Object.assign(el('button', { type: 'button', class: primary ? 'primary' : '', text, onclick: () => multiGen(kind, lib.docs.filter(d => lib.sel.has(d.id))) }), { disabled: n < 1 });
+    return el('div', { class: 'multi-bar' },
+      el('strong', { text: n ? `☑ ${n} ${n === 1 ? 'arquivo selecionado' : 'arquivos selecionados'}` : '☑ Toque nos arquivos para selecionar' }),
+      el('div', { class: 'q-actions' },
+        el('button', { type: 'button', text: lib.sel.size === docs.length ? '☐ Nenhum' : '☑ Todos', onclick: () => { lib.sel = lib.sel.size === docs.length ? new Set() : new Set(docs.map(d => d.id)); libRender(true); } }),
+        btn('🎧 Podcast', 'pod', true), btn('📝 Resumo em áudio', 'res', true),
+        el('button', { type: 'button', text: '✕ Cancelar', onclick: libSelStop })),
+      st);
+  }
+  async function multiGen(kind, docs) {
+    if (!docs.length) return;
+    const say = (m, e) => { const s = $('multiStatus'); if (s) { s.textContent = m; s.classList.toggle('error', !!e); } status(m, e); };
+    if (!ile.sample && gem.key) { ile.sample = gemSample; ile.ready = true; }
+    if (!ile.sample) { say(ile.needLogin ? LOGIN_MSG : 'Sem IA neste aparelho: entre na sua conta do Claude ou configure a chave do Gemini.', true); return; }
+    if (lib.multiBusy) return; lib.multiBusy = true;
+    const col = colOf(docs[0]);
+    const prev = ile.statusEl; ile.statusEl = $('multiStatus') || prev;
+    try {
+      // 1) garante o texto de cada arquivo (PDF que ainda não foi aberto é lido agora)
+      for (const [i, d] of docs.entries()) {
+        if (d.pending) { say(`Lendo “${d.name}” (${i + 1}/${docs.length})…`); if (!(await prepareDoc(d))) { say(`Não consegui ler “${d.name}”. Tire ele da seleção e tente de novo.`, true); return; } }
+      }
+      const clean = t => String(t || '').replace(/!\[[^\]]*\]\(img:[^)]+\)/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      const total = docs.reduce((a, d) => a + clean(d.text).length, 0);
+      let material;
+      if (total <= 60000) material = docs.map((d, i) => `### PARTE ${i + 1}: ${d.name}\n${clean(d.text)}`).join('\n\n');
+      else {
+        // 2) muito texto: um resumo fiel por arquivo, depois junta
+        const parts = [];
+        for (const [i, d] of docs.entries()) {
+          ile.statusEl = $('multiStatus') || prev;
+          const r = await ask(`${ILE_RULES}
+Faça um RESUMO DE ESTUDO fiel e completo do MATERIAL abaixo (parte ${i + 1} de ${docs.length}: “${d.name}”), com 400 a 700 palavras: conceitos, definições, passos, comparações, exemplos e pegadinhas de prova. Não invente nada.
+Responda APENAS com JSON válido: {"resumo":"texto"}
+
+MATERIAL:
+<<<
+${clean(d.text).slice(0, 45000)}
+>>>`, `Resumindo ${i + 1} de ${docs.length}: ${d.name.slice(0, 40)}`, { expect: 3500 });
+          if (!r?.resumo) { say(`O resumo de “${d.name}” falhou. Tente de novo.`, true); return; }
+          parts.push(`### PARTE ${i + 1}: ${d.name}\n${r.resumo}`);
+        }
+        material = parts.join('\n\n');
+      }
+      // 3) o conteúdo final, ligando os temas entre os arquivos
+      const minutes = Math.min(20, Math.max(6, Math.round(docs.length * 2.5)));
+      const words = minutes * 150;
+      ile.statusEl = $('multiStatus') || prev;
+      const data = await ask(kind === 'pod' ? `${ILE_RULES}
+Transforme o MATERIAL (vindo de ${docs.length} arquivos de estudo) em UM PODCAST DE ESTUDO com dois apresentadores, Ana (professora) e Leo (aluno curioso), com cerca de ${minutes} minutos (${words - 200} a ${words + 200} palavras).
+- Organize por TEMA, não arquivo por arquivo: ligue os conceitos entre as partes ("lembra do que vimos sobre…").
+- Diálogo natural e fácil de ouvir: frases curtas, sem tabelas, listas ou símbolos; cada fala começa com "Ana:" ou "Leo:".
+- Capítulos: abertura (o que vamos aprender e por quê); os temas principais; pegadinhas de prova; fechamento com revisão rápida e um mnemônico.
+- Fiel ao MATERIAL, sem inventar fatos.
+Responda APENAS com JSON válido: {"titulo":"string","capitulos":[{"titulo":"string","narracao":"falas, uma por linha"}]}
+
+MATERIAL:
+<<<
+${material}
+>>>` : `${ILE_RULES}
+Faça UM RESUMO INTEGRADO para ouvir e ler, juntando o MATERIAL de ${docs.length} arquivos de estudo, com cerca de ${minutes} minutos de leitura (${words - 200} a ${words + 200} palavras).
+- Organize por TEMA (não arquivo por arquivo), em 4 a 8 seções com título; texto corrido, frases curtas, bom para ouvir em voz alta (sem tabelas).
+- Em cada seção: o conceito, como funciona, um exemplo e o que a banca costuma cobrar. Termine com "Revisão rápida" (8 a 12 frases curtas) e um mnemônico.
+- ILUSTRAÇÕES (obrigatório): em 2 ou 3 seções, inclua o campo "figura" com UM dos formatos abaixo. Textos curtos (até ~8 palavras por item):
+${FIG_FORMATS}
+- Fiel ao MATERIAL, sem inventar fatos.
+Responda APENAS com JSON válido: {"titulo":"string","secoes":[{"titulo":"string","texto":"string","figura":{…} (opcional)}]}
+
+MATERIAL:
+<<<
+${material}
+>>>`, kind === 'pod' ? `Roteirizando o podcast de ${docs.length} arquivos` : `Escrevendo o resumo de ${docs.length} arquivos`, { expect: words * 8 });
+      if (!data) return;
+      let text, figs = [];
+      if (kind === 'pod') {
+        const ch = (data.capitulos || []).filter(c => c?.narracao);
+        if (!ch.length) { say('O roteiro veio vazio. Tente de novo.', true); return; }
+        text = ch.map(c => `## ${c.titulo || 'Capítulo'}\n\n${c.narracao}`).join('\n\n');
+      } else {
+        const secs = (data.secoes || []).filter(x => x?.texto);
+        if (!secs.length) { say('O resumo veio vazio. Tente de novo.', true); return; }
+        const parts = [];
+        for (const x of secs) {
+          let part = `## ${x.titulo || ''}\n\n${x.texto}`;
+          if (x.figura && figs.length < 4) { try { const im = await drawFigure(x.figura); if (im) { figs.push(im); part += `\n\n![${String(x.figura.titulo || 'Esquema').replace(/[\[\]]/g, '')}](img:${im.id})`; } } catch (_) {} }
+          parts.push(part);
+        }
+        text = parts.join('\n\n');
+      }
+      const fontes = `## Fontes\n\n${docs.map((d, i) => `${i + 1}. ${d.name}`).join('\n')}`;
+      const title = `${kind === 'pod' ? '🎧 Podcast' : '📝 Resumo'}: ${data.titulo || docs[0].name} (${docs.length} ${docs.length === 1 ? 'arquivo' : 'arquivos'})`.slice(0, 110);
+      const doc = libAdd(title, { text: `${text}\n\n${fontes}`, pdfPages: null, ignored: [], images: figs }, col);
+      doc.kind = kind === 'pod' ? 'POD' : 'RES'; libDb.put(doc);
+      if (kind === 'res' && !figs.length) { try { await addFigures(doc, { noReload: true, say }); } catch (_) {} }
+      lib.selCol = null; lib.sel = new Set();
+      await libSwitch(doc.id, { autoplay: true });
+      status(`${kind === 'pod' ? '🎧 Podcast' : '📝 Resumo'} de ${docs.length} arquivos salvo em “${col}” e tocando agora.`);
+    } catch (e) { say('Erro ao gerar: ' + (e?.message || e), true); }
+    finally { ile.statusEl = prev; lib.multiBusy = false; }
   }
   // ---------- Arrastar para reorganizar: arquivo para outra posição ou outra pasta; pasta para outra posição ----------
   function libPlaceDoc(id, target) {
@@ -3565,6 +3680,8 @@ ${blocos}
         const rnHold = el('div', { class: 'lib-colmove' });
         rnHold.append(el('button', { type: 'button', class: 'lib-colsort', text: '✏️ Renomear esta pasta', onclick: () => libRenameMenu(col, rnHold) }));
         sub.append(rnHold, mvHold);
+        if (lib.selCol === col) sub.append(libSelBar(col, docs));
+        else if (docs.length) sub.append(el('button', { type: 'button', class: 'lib-colsort multi-start', text: '☑ Selecionar vários → 🎧 podcast ou 📝 resumo em áudio', onclick: () => libSelStart(col) }));
         docs.forEach(d => sub.append(libItem(d, true)));
         if (!docs.length) sub.append(Object.assign(document.createElement('li'), { className: 'hint', textContent: libCols().some(c => c.startsWith(col + ' › ')) ? 'Os arquivos estão nas subpastas logo abaixo (↳).' : 'Pasta vazia: use ＋ Arquivos ou 📁 Pasta com ela aberta.' }));
         const delAll = document.createElement('button'); delAll.type = 'button'; delAll.className = 'lib-delall';
