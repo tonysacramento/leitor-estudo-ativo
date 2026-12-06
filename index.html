@@ -412,6 +412,9 @@
     .bk-controls { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 10px auto 2px; flex-wrap: wrap; }
     .bk-controls button { min-width: 44px; padding: 8px 12px; }
     .bk-controls .bk-play { min-width: 64px; font-size: 1.05rem; }
+    .bk-speedrow { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: .9rem; color: var(--bk-muted); }
+    .bk-speedrow input { flex: 1; accent-color: currentColor; }
+    .bk-speedrow output { min-width: 3em; text-align: right; font-weight: 700; color: var(--bk-ink, inherit); }
     .bk-controls .bk-speed { font-size: .82rem; color: var(--bk-muted); min-width: 38px; text-align: center; }
     .bk-sep { width: 1px; height: 26px; background: var(--bk-line); margin: 0 6px; }
     .bk-tip { text-align: center; color: var(--bk-muted); font-size: .74rem; margin: 6px 0 0; }
@@ -971,6 +974,7 @@
     <button type="button" id="bkSetBtn" aria-label="Aparência do texto" title="Aparência"><span style="font-family:Georgia,serif">Aa</span></button>
   </div>
   <div class="book-panel">
+    <div class="bk-speedrow"><span>⏩ Velocidade</span><input type="range" id="bkSpeedRange" min="0.6" max="2" step="0.1" value="1" aria-label="Velocidade da leitura"><output id="bkSpeedVal">1.0x</output></div>
     <div class="bk-scrub"><input type="range" id="bkScrub" min="1" max="1" value="1" aria-label="Ir para a página"><span id="bkScrubLabel"></span></div>
     <div class="bk-controls">
       <button type="button" id="bkSlower" aria-label="Diminuir velocidade">−</button>
@@ -981,7 +985,7 @@
       <button type="button" id="bkPlay" class="bk-play" aria-label="Reproduzir">▶</button>
       <button type="button" id="bkNext" aria-label="Próxima frase">⏭</button>
     </div>
-    <p class="bk-tip">Toque nas laterais ou deslize para virar a página • segure uma frase para ouvir a partir dela</p>
+    <p class="bk-tip">Toque nas laterais ou deslize para virar a página • segure o dedo numa palavra para grifar, copiar ou ouvir daqui</p>
   </div>
   <div class="book-sheet" id="bkSettings" hidden>
     <div class="bk-row"><span>Fonte</span><div class="bk-seg">
@@ -2969,6 +2973,8 @@ ${blocos}
     bk.mini.setAttribute('aria-label', playing ? 'Pausar' : 'Reproduzir');
     bk.play.setAttribute('aria-label', playing ? 'Pausar' : 'Reproduzir');
     bk.speed.textContent = Number(els.speedRange.value).toFixed(1) + 'x';
+    const r = $('bkSpeedRange'); if (r && document.activeElement !== r) r.value = els.speedRange.value;
+    const o = $('bkSpeedVal'); if (o) o.textContent = Number(els.speedRange.value).toFixed(1) + 'x';
   }
   function bkTogglePlay() { state.mode === 'playing' ? pause() : play(); }
 
@@ -3113,8 +3119,12 @@ ${blocos}
   bk.play.addEventListener('click', bkTogglePlay);
   $('bkPrev').addEventListener('click', () => moveTo(state.index - 1));
   $('bkNext').addEventListener('click', () => moveTo(state.index + 1));
-  $('bkSlower').addEventListener('click', () => { applySpeed(Number(els.speedRange.value) - .1); bkSyncControls(); });
-  $('bkFaster').addEventListener('click', () => { applySpeed(Number(els.speedRange.value) + .1); bkSyncControls(); });
+  // Velocidade no livro: muda na hora em qualquer voz (Claude, neural ou do celular)
+  const bkSetSpeed = v => { applySpeed(Math.round(v * 10) / 10); els.speedRange.dispatchEvent(new Event('input', { bubbles: true })); bkSyncControls(); };
+  $('bkSlower').addEventListener('click', () => bkSetSpeed(Number(els.speedRange.value) - .1));
+  $('bkFaster').addEventListener('click', () => bkSetSpeed(Number(els.speedRange.value) + .1));
+  $('bkSpeedRange').addEventListener('input', e => bkSetSpeed(Number(e.target.value)));
+  els.speedRange.addEventListener('input', () => { if (bookUI.open) bkSyncControls(); });
   bk.scrub.addEventListener('input', () => { bk.scrubLabel.textContent = `Pág. ${bk.scrub.value} de ${bk.total}`; });
   bk.scrub.addEventListener('change', () => bkGoToPage(Number(bk.scrub.value) - 1, true));
   let resizeTimer = null;
