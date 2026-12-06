@@ -337,6 +337,9 @@
     .quickbar .q-voice select { flex: 1; min-width: 0; padding: 6px 8px; }
     .quickbar .q-speed { flex: 1 1 160px; display: flex; align-items: center; gap: 6px; margin: 0; }
     .quickbar .q-speed input { flex: 1; }
+    .quickbar .q-hosts { flex: 1 1 100%; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .quickbar .q-hosts[hidden] { display: none; }
+    .quickbar .q-host { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: 650; }
     .quickbar output { min-width: 3.2em; font-weight: 700; text-align: right; }
     .mat-off > summary { opacity: .55; }
     .mat .mat-on { width: 1.15em; height: 1.15em; vertical-align: -2px; }
@@ -614,6 +617,7 @@
   <div class="quickbar" role="group" aria-label="Voz e velocidade da leitura">
     <button type="button" id="qPlay" aria-label="Reproduzir ou pausar">▶</button>
     <label class="q-voice">🔊 <select id="qVoice" aria-label="Voz da leitura"></select></label>
+    <div class="q-hosts" id="qHosts" hidden></div>
     <label class="q-speed">⏩ <input type="range" id="qSpeed" min="0.6" max="2" step="0.1" value="1" aria-label="Velocidade da leitura"> <output id="qSpeedVal">1.0x</output></label>
   </div>
 
@@ -1352,6 +1356,12 @@
     });
   }
   const sayText = b => b?.say ?? b?.text ?? '';
+  // Voz do Claude de cada apresentador: escolhida no painel do topo; padrão feminina para nomes terminados em "a".
+  function podVoice(name, idx) {
+    const saved = loadSetting('pod-voice-' + plain(name), '');
+    if (saved) return saved;
+    return femaleName(name) ? 'airy' : (idx % 2 ? 'buttery' : 'rounded');
+  }
   const femaleName = n => /a$/i.test(n || '');
 
   function buildReader() {
@@ -3986,10 +3996,9 @@ ${material}
     const out = [];
     // Sem o idioma, a voz adivinha frase a frase e pode trocar de sotaque.
     const language = looksPortuguese() ? 'pt-BR' : undefined;
-    const others = ['rounded', 'airy', 'glassy', 'buttery'].filter(v => v !== voice);
     for (let i = from; i < to; i++) {
       const b = state.blocks[i];
-      const v = b.speaker && b.voiceIdx > 0 ? others[(b.voiceIdx - 1) % others.length] : voice; // cada apresentador com a sua voz
+      const v = b.speaker ? podVoice(b.speaker, b.voiceIdx) : voice; // cada apresentador com a sua voz
       for (let r = 0; r < reps; r++) out.push({ text: sayText(b), id: String(i), voice: v, rate, ...(language ? { language } : {}) });
     }
     return out;
@@ -5754,7 +5763,22 @@ ${listing}
     qs.addEventListener('input', () => { els.speedRange.value = qs.value; els.speedRange.dispatchEvent(new Event('input', { bubbles: true })); els.speedRange.dispatchEvent(new Event('change', { bubbles: true })); showSpeed(); });
     els.speedRange.addEventListener('input', showSpeed);
     qp?.addEventListener('click', () => { if (state.mode === 'playing') els.btnPause?.click(); else els.btnPlay?.click(); });
-    const syncPlay = () => { if (qp) { qp.textContent = state.mode === 'playing' ? '⏸' : '▶'; qp.disabled = !state.blocks.length; } };
+    // 🎙 Diálogo aberto: escolha a voz de cada apresentador
+    const qh = $('qHosts'); let hostsKey = '';
+    const syncHosts = () => {
+      const names = [...new Set(state.blocks.filter(b => b.speaker).map(b => b.speaker))];
+      const key = names.join('|') + '|' + els.voiceSelect.value.startsWith('claude:');
+      if (key === hostsKey) return; hostsKey = key;
+      if (!names.length || !els.voiceSelect.value.startsWith('claude:')) { qh.hidden = true; qh.replaceChildren(); return; }
+      qh.replaceChildren(el('span', { text: '🎙' }), ...names.map((n, i) => {
+        const sel = el('select', { 'aria-label': `Voz de ${n}` }, ...CT_VOICES.map(([v, l]) => el('option', { value: v, text: l.replace(' (padrão)', '') })));
+        sel.value = podVoice(n, i);
+        sel.addEventListener('change', () => { saveSetting('pod-voice-' + plain(n), sel.value); if (state.mode === 'playing') playFrom(state.index); });
+        return el('label', { class: 'q-host' }, n + ' ', sel);
+      }));
+      qh.hidden = false;
+    };
+    const syncPlay = () => { syncHosts(); if (qp) { qp.textContent = state.mode === 'playing' ? '⏸' : '▶'; qp.disabled = !state.blocks.length; } };
     setInterval(syncPlay, 700); syncPlay();
   })();
   // ---------- ✍️ Marcar texto: grifar, sublinhar e copiar (no texto e no modo livro) ----------
