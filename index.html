@@ -5788,7 +5788,7 @@ ${listing}
       }));
       qh.hidden = false;
     };
-    const syncPlay = () => { syncHosts(); if (qp) { qp.textContent = state.mode === 'playing' ? '⏸' : '▶'; qp.disabled = !state.blocks.length; } };
+    const syncPlay = () => { syncHosts(); if (qp) { qp.textContent = state.mode === 'playing' ? 'Ⅱ' : '▶'; qp.disabled = !state.blocks.length; } };
     setInterval(syncPlay, 700); syncPlay();
   })();
   // ---------- ✍️ Marcar texto: grifar, sublinhar e copiar (no texto e no modo livro) ----------
