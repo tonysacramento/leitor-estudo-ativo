@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.28</title>
+  <title>Leitor de Estudo Ativo • Versão 9.29</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -590,7 +590,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.28</div>
+      <div class="eyebrow">Estudo com áudio • v9.29</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -1315,8 +1315,27 @@
       if (pendingImages.length && blocks[firstOfUnit]) { blocks[firstOfUnit].images = pendingImages; pendingImages = []; }
     });
     if (pendingImages.length && blocks.length) blocks[blocks.length - 1].imagesAfter = pendingImages;
+    markSpeakers(blocks);
     return blocks;
   }
+  // 🎙 Diálogo (podcast com "Ana:" / "Leo:"): cada fala ganha o seu apresentador. O nome aparece na tela, mas não é lido.
+  const SPEAKER_RE = /^([A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõç]{1,14})\s*:\s+/;
+  function markSpeakers(blocks) {
+    const count = {};
+    blocks.forEach(b => { if (b.heading) return; const m = SPEAKER_RE.exec(b.text); if (m) count[m[1]] = (count[m[1]] || 0) + 1; });
+    const names = Object.keys(count).filter(n => count[n] >= 3);
+    if (names.length < 2) return;
+    names.sort((a, b) => blocks.findIndex(x => x.text.startsWith(a)) - blocks.findIndex(x => x.text.startsWith(b)));
+    let cur = null;
+    blocks.forEach((b, k) => {
+      if (b.heading) { cur = null; return; }
+      const m = SPEAKER_RE.exec(b.text);
+      if (m && names.includes(m[1])) { cur = m[1]; b.say = b.text.slice(m[0].length); }
+      if (cur) { b.speaker = cur; b.voiceIdx = names.indexOf(cur); }
+    });
+  }
+  const sayText = b => b?.say ?? b?.text ?? '';
+  const femaleName = n => /a$/i.test(n || '');
 
   function buildReader() {
     const frag = document.createDocumentFragment();
@@ -1443,12 +1462,15 @@
     state.finished = false;
     if (!isRepeat) state.repeatLeft = Number(els.repeatSelect.value) || 1;
     setActive(index);
-    const utterance = new SpeechSynthesisUtterance(hooks.speakable ? hooks.speakable(state.blocks[index].text) : state.blocks[index].text);
-    const voice = chosenVoice();
+    const blk = state.blocks[index];
+    const utterance = new SpeechSynthesisUtterance(hooks.speakable ? hooks.speakable(sayText(blk)) : sayText(blk));
+    let voice = chosenVoice();
+    // 2º apresentador: outra voz em português do celular, se houver
+    if (blk.speaker && blk.voiceIdx > 0 && voice) { const pt = synth.getVoices().filter(v => /^pt/i.test(v.lang) && voiceKey(v) !== voiceKey(voice)); if (pt.length) voice = pt[(blk.voiceIdx - 1) % pt.length]; }
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang || 'pt-BR';
     utterance.rate = Number(els.speedRange.value);
-    utterance.pitch = 1;
+    utterance.pitch = blk.speaker ? (femaleName(blk.speaker) ? 1.18 : 0.82) : 1; // mesmo com uma voz só, cada apresentador soa diferente
     state.currentUtterance = utterance;
     utterance.onstart = () => {
       if (token === state.session && state.currentUtterance === utterance) {
@@ -3938,7 +3960,12 @@ ${material}
     const out = [];
     // Sem o idioma, a voz adivinha frase a frase e pode trocar de sotaque.
     const language = looksPortuguese() ? 'pt-BR' : undefined;
-    for (let i = from; i < to; i++) for (let r = 0; r < reps; r++) out.push({ text: state.blocks[i].text, id: String(i), voice, rate, ...(language ? { language } : {}) });
+    const others = ['rounded', 'airy', 'glassy', 'buttery'].filter(v => v !== voice);
+    for (let i = from; i < to; i++) {
+      const b = state.blocks[i];
+      const v = b.speaker && b.voiceIdx > 0 ? others[(b.voiceIdx - 1) % others.length] : voice; // cada apresentador com a sua voz
+      for (let r = 0; r < reps; r++) out.push({ text: sayText(b), id: String(i), voice: v, rate, ...(language ? { language } : {}) });
+    }
     return out;
   }
   function ctTrack(promise, upto, token) {
@@ -4318,7 +4345,7 @@ ${material}
       const b = state.blocks[i]; if (!b) continue;
       const k = nvKey(b.text);
       if (nv.cache.has(k) || nv.waiting.has(k) || keys.includes(k)) continue;
-      texts.push(speakable(b.text)); keys.push(k);
+      texts.push(speakable(sayText(b))); keys.push(k);
       let resolve, reject; const p = new Promise((a, b2) => { resolve = a; reject = b2; }); p.catch(() => {});
       nv.waiting.set(k, { promise: p, resolve, reject });
     }
