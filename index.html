@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.29</title>
+  <title>Leitor de Estudo Ativo • Versão 9.30</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -331,6 +331,13 @@
     .lib-item.selecting .lib-open { border: 1px dashed var(--border); }
     .lib-item.picked .lib-open { outline: 2px solid var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
     .lib-check { font-size: 1.1em; }
+    .quickbar { position: sticky; top: 0; z-index: 900; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+    .quickbar button { min-width: 44px; padding: 8px 12px; font-size: 1.05rem; }
+    .quickbar .q-voice { flex: 1 1 180px; display: flex; align-items: center; gap: 6px; margin: 0; }
+    .quickbar .q-voice select { flex: 1; min-width: 0; padding: 6px 8px; }
+    .quickbar .q-speed { flex: 1 1 160px; display: flex; align-items: center; gap: 6px; margin: 0; }
+    .quickbar .q-speed input { flex: 1; }
+    .quickbar output { min-width: 3.2em; font-weight: 700; text-align: right; }
     .mat-off > summary { opacity: .55; }
     .mat .mat-on { width: 1.15em; height: 1.15em; vertical-align: -2px; }
     .login-steps { margin: 6px 0 4px 1.2em; padding: 0; }
@@ -590,7 +597,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.29</div>
+      <div class="eyebrow">Estudo com áudio • v9.30</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -603,6 +610,12 @@
       <button id="btnTheme" type="button" aria-label="Alternar modo claro e escuro" title="Alternar tema">◐ Tema</button>
     </div>
   </header>
+
+  <div class="quickbar" role="group" aria-label="Voz e velocidade da leitura">
+    <button type="button" id="qPlay" aria-label="Reproduzir ou pausar">▶</button>
+    <label class="q-voice">🔊 <select id="qVoice" aria-label="Voz da leitura"></select></label>
+    <label class="q-speed">⏩ <input type="range" id="qSpeed" min="0.6" max="2" step="0.1" value="1" aria-label="Velocidade da leitura"> <output id="qSpeedVal">1.0x</output></label>
+  </div>
 
   <section class="panel perfil" id="perfilCard" hidden aria-label="Seu perfil de estudo">
   <h2 class="panel-title">👤 Como você prefere estudar?</h2>
@@ -1160,6 +1173,10 @@
 
   function normalizeText(raw) {
     return raw.replace(/\r\n?/g, '\n').replace(/\u00AD/g, '')
+      // palavras quebradas por PDFs antigos: "u bíqua" → "ubíqua"; "coerente mente" → "coerentemente"
+      .replace(/(^|[\s(])([lu])\s(\p{Ll}{3,})/gmu, '$1$2$3')
+      .replace(/(\p{L}{2,}f)\s(\p{Ll}{2,})/gu, '$1$2')
+      .replace(/(\p{L}{3,}(?:nte|al|ar))\smente(?=[\s.,;:!?)]|$)/gmu, '$1mente')
       .replace(/[\t\u00A0]+/g, ' ').replace(/[ ]{2,}/g, ' ').trim();
   }
   function divideLongText(text, maxChars = 240) {
@@ -1601,7 +1618,7 @@
   // evitando descartar tópicos repetidos que apareçam no corpo do documento.
   function extractPageLines(items, view = null) {
     const lines = [];
-    let buffer = '', yCurrent = null, ratioCurrent = null, xMin = Infinity, xMax = -Infinity, hMax = 0;
+    let buffer = '', yCurrent = null, ratioCurrent = null, xMin = Infinity, xMax = -Infinity, hMax = 0, prevEnd = null, prevH = 0;
     const top = Array.isArray(view) && view.length >= 4 ? Number(view[3]) : null;
     const bottom = Array.isArray(view) && view.length >= 4 ? Number(view[1]) : null;
     const height = top !== null && bottom !== null ? top - bottom : null;
@@ -1611,7 +1628,7 @@
         text: line, ratio: ratioCurrent, y: yCurrent,
         x: Number.isFinite(xMin) ? xMin : null, right: Number.isFinite(xMax) ? xMax : null, h: hMax || null
       });
-      buffer = ''; yCurrent = null; ratioCurrent = null; xMin = Infinity; xMax = -Infinity; hMax = 0;
+      buffer = ''; yCurrent = null; ratioCurrent = null; xMin = Infinity; xMax = -Infinity; hMax = 0; prevEnd = null; prevH = 0;
     }
     for (const item of items) {
       if (typeof item.str !== 'string') continue;
@@ -1622,7 +1639,16 @@
       const ratio = height && y !== null ? (top - y) / height : null;
       // Alguns PDFs não emitem hasEOL; nesse caso, usamos as coordenadas verticais.
       if (buffer && y !== null && yCurrent !== null && Math.abs(y - yCurrent) > 3) flush();
-      if (value) buffer += (buffer && !/\s$/.test(buffer) && !/^\s/.test(value) ? ' ' : '') + value;
+      // Pedaços colados na mesma linha (sem espaço visível entre eles) são a mesma palavra: "ubí" + "qua" → "ubíqua".
+      let sep = ' ';
+      if (buffer && x !== null && prevEnd !== null) {
+        const fs = Number(item.height) || (t ? Math.hypot(t[2], t[3]) : 0) || prevH || 10;
+        const gap = x - prevEnd;
+        if (gap < fs * 0.12 && gap > -fs * 0.6) sep = '';
+      }
+      if (value) buffer += (buffer && !/\s$/.test(buffer) && !/^\s/.test(value) ? sep : '') + value;
+      if (x !== null && Number.isFinite(Number(item.width)) && Number(item.width) > 0) { prevEnd = x + Number(item.width); prevH = Number(item.height) || prevH; }
+      else if (value.trim()) prevEnd = null;
       if (value.trim() && x !== null) {
         xMin = Math.min(xMin, x);
         const w = Number(item.width);
@@ -4491,6 +4517,33 @@ ${material}
     if (quiz) status(els.statusMsg.textContent + ' 📋 Este arquivo parece ter questões: use “Usar as questões deste arquivo” no Método I-L-E.');
   };
 
+  // ===================== 📴 Tela apagada: a voz do celular para no Android; troca sozinha para a voz neural =====================
+  els.voiceSelect.addEventListener('change', () => { if (usingNeural()) saveSetting('nv-used', els.voiceSelect.value.slice(7)); });
+  const scr = { swap: null, hinted: false };
+  const systemVoiceOn = () => !usingNeural() && (!els.voiceSelect.value.startsWith('claude:') || Date.now() < fb.until || off.on);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      if (state.mode !== 'playing' || !bg.toggle.checked || !systemVoiceOn() || scr.swap) return;
+      const id = nv.readyOk ? nv.voice : loadSetting('nv-used', '');
+      if (!id || !els.voiceSelect.querySelector(`option[value="neural:${id}"]`)) return;
+      scr.swap = { prev: els.voiceSelect.value };
+      els.voiceSelect.value = 'neural:' + id; state.lockedVoice = null;
+      try { synth?.cancel(); } catch (_) {}
+      playFrom(state.index);
+    } else if (scr.swap) {
+      const prev = scr.swap.prev; scr.swap = null;
+      els.voiceSelect.value = prev; state.lockedVoice = null;
+      if (state.mode === 'playing') playFrom(state.index);
+      status('Tela acesa: voltei para a voz que você escolheu.');
+    }
+  });
+  // Aviso (uma vez): com a voz do celular, o Android para a leitura quando a tela apaga.
+  els.btnPlay.addEventListener('click', () => {
+    if (scr.hinted || !bg.toggle.checked || !systemVoiceOn() || els.voiceSelect.value.startsWith('claude:')) return;
+    scr.hinted = true;
+    if (!loadSetting('nv-used', '')) setTimeout(() => status('💡 A voz do celular para quando a tela apaga (limite do Android). Para ouvir com a tela apagada, use a Voz do Claude ou escolha uma voz neural uma vez (baixa ~60 MB); depois o app troca sozinho para ela quando a tela apagar.'), 1500);
+  });
+
   // ===================== 4. Pratique: flashcards, discursiva e podcast =====================
   const pr = { statusEl: $('prStatus'), busy: false };
   function prStatus(msg, error = false) { pr.statusEl.textContent = msg; pr.statusEl.classList.toggle('error', !!error); }
@@ -5684,6 +5737,26 @@ ${listing}
     try { await addFigures(doc, { statusEl: $('statusMsg') }); } finally { btn.disabled = false; }
   });
 
+  // ---------- 🎛 Painel rápido no topo: voz e velocidade sempre à mão (espelha os controles da etapa 2) ----------
+  (() => {
+    const qv = $('qVoice'), qs = $('qSpeed'), ql = $('qSpeedVal'), qp = $('qPlay');
+    if (!qv || !qs) return;
+    const copyVoices = () => {
+      qv.replaceChildren(...[...els.voiceSelect.children].map(n => n.cloneNode(true)));
+      qv.value = els.voiceSelect.value;
+    };
+    copyVoices();
+    new MutationObserver(copyVoices).observe(els.voiceSelect, { childList: true, subtree: true });
+    qv.addEventListener('change', () => { els.voiceSelect.value = qv.value; els.voiceSelect.dispatchEvent(new Event('change', { bubbles: true })); if (state.mode === 'playing') playFrom(state.index); });
+    els.voiceSelect.addEventListener('change', () => { if (qv.value !== els.voiceSelect.value) qv.value = els.voiceSelect.value; });
+    const showSpeed = () => { qs.value = els.speedRange.value; ql.textContent = (Number(els.speedRange.value) || 1).toFixed(1) + 'x'; };
+    showSpeed();
+    qs.addEventListener('input', () => { els.speedRange.value = qs.value; els.speedRange.dispatchEvent(new Event('input', { bubbles: true })); els.speedRange.dispatchEvent(new Event('change', { bubbles: true })); showSpeed(); });
+    els.speedRange.addEventListener('input', showSpeed);
+    qp?.addEventListener('click', () => { if (state.mode === 'playing') els.btnPause?.click(); else els.btnPlay?.click(); });
+    const syncPlay = () => { if (qp) { qp.textContent = state.mode === 'playing' ? '⏸' : '▶'; qp.disabled = !state.blocks.length; } };
+    setInterval(syncPlay, 700); syncPlay();
+  })();
   // ---------- ✍️ Marcar texto: grifar, sublinhar e copiar (no texto e no modo livro) ----------
   // As marcas ficam no arquivo da biblioteca (frase + posição do caractere), então voltam ao reabrir e aparecem nos dois modos.
   const mk = { on: false, tmp: [], bar: null };
