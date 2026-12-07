@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.30</title>
+  <title>Leitor de Estudo Ativo • Versão 9.31</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -414,6 +414,10 @@
     .bk-controls .bk-play { min-width: 64px; font-size: 1.05rem; }
     .bk-speedrow { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: .9rem; color: var(--bk-muted); }
     .bk-speedrow input { flex: 1; accent-color: currentColor; }
+    .bk-speedrow select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--bk-line); background: transparent; color: inherit; font: inherit; }
+    .bk-speedrow.bk-hosts { flex-wrap: wrap; }
+    .bk-speedrow.bk-hosts[hidden] { display: none; }
+    .bk-speedrow .q-host { display: flex; align-items: center; gap: 4px; margin: 0; flex: 1 1 40%; }
     .bk-speedrow output { min-width: 3em; text-align: right; font-weight: 700; color: var(--bk-ink, inherit); }
     .bk-controls .bk-speed { font-size: .82rem; color: var(--bk-muted); min-width: 38px; text-align: center; }
     .bk-sep { width: 1px; height: 26px; background: var(--bk-line); margin: 0 6px; }
@@ -603,7 +607,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.30</div>
+      <div class="eyebrow">Estudo com áudio • v9.31</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -974,6 +978,8 @@
     <button type="button" id="bkSetBtn" aria-label="Aparência do texto" title="Aparência"><span style="font-family:Georgia,serif">Aa</span></button>
   </div>
   <div class="book-panel">
+    <div class="bk-speedrow"><span>🔊 Voz</span><select id="bkVoice" aria-label="Voz da leitura"></select></div>
+    <div class="bk-speedrow bk-hosts" id="bkHosts" hidden></div>
     <div class="bk-speedrow"><span>⏩ Velocidade</span><input type="range" id="bkSpeedRange" min="0.6" max="2" step="0.1" value="1" aria-label="Velocidade da leitura"><output id="bkSpeedVal">1.0x</output></div>
     <div class="bk-scrub"><input type="range" id="bkScrub" min="1" max="1" value="1" aria-label="Ir para a página"><span id="bkScrubLabel"></span></div>
     <div class="bk-controls">
@@ -5760,33 +5766,33 @@ ${listing}
   (() => {
     const qv = $('qVoice'), qs = $('qSpeed'), ql = $('qSpeedVal'), qp = $('qPlay');
     if (!qv || !qs) return;
-    const copyVoices = () => {
-      qv.replaceChildren(...[...els.voiceSelect.children].map(n => n.cloneNode(true)));
-      qv.value = els.voiceSelect.value;
-    };
+    const mirrors = [qv, $('bkVoice')].filter(Boolean); // topo e modo livro
+    const copyVoices = () => { for (const m of mirrors) { m.replaceChildren(...[...els.voiceSelect.children].map(n => n.cloneNode(true))); m.value = els.voiceSelect.value; } };
     copyVoices();
     new MutationObserver(copyVoices).observe(els.voiceSelect, { childList: true, subtree: true });
-    qv.addEventListener('change', () => { els.voiceSelect.value = qv.value; els.voiceSelect.dispatchEvent(new Event('change', { bubbles: true })); if (state.mode === 'playing') playFrom(state.index); });
-    els.voiceSelect.addEventListener('change', () => { if (qv.value !== els.voiceSelect.value) qv.value = els.voiceSelect.value; });
+    for (const m of mirrors) m.addEventListener('change', () => { els.voiceSelect.value = m.value; els.voiceSelect.dispatchEvent(new Event('change', { bubbles: true })); for (const o of mirrors) o.value = m.value; if (state.mode === 'playing') playFrom(state.index); });
+    els.voiceSelect.addEventListener('change', () => { for (const m of mirrors) if (m.value !== els.voiceSelect.value) m.value = els.voiceSelect.value; });
     const showSpeed = () => { qs.value = els.speedRange.value; ql.textContent = (Number(els.speedRange.value) || 1).toFixed(1) + 'x'; };
     showSpeed();
     qs.addEventListener('input', () => { els.speedRange.value = qs.value; els.speedRange.dispatchEvent(new Event('input', { bubbles: true })); els.speedRange.dispatchEvent(new Event('change', { bubbles: true })); showSpeed(); });
     els.speedRange.addEventListener('input', showSpeed);
     qp?.addEventListener('click', () => { if (state.mode === 'playing') els.btnPause?.click(); else els.btnPlay?.click(); });
     // 🎙 Diálogo aberto: escolha a voz de cada apresentador
-    const qh = $('qHosts'); let hostsKey = '';
-    const syncHosts = () => {
+    const hostBoxes = [$('qHosts'), $('bkHosts')].filter(Boolean); let hostsKey = '';
+    const syncHosts = (force) => {
       const names = [...new Set(state.blocks.filter(b => b.speaker).map(b => b.speaker))];
-      const key = names.join('|') + '|' + els.voiceSelect.value.startsWith('claude:');
-      if (key === hostsKey) return; hostsKey = key;
-      if (!names.length || !els.voiceSelect.value.startsWith('claude:')) { qh.hidden = true; qh.replaceChildren(); return; }
-      qh.replaceChildren(el('span', { text: '🎙' }), ...names.map((n, i) => {
-        const sel = el('select', { 'aria-label': `Voz de ${n}` }, ...CT_VOICES.map(([v, l]) => el('option', { value: v, text: l.replace(' (padrão)', '') })));
-        sel.value = podVoice(n, i);
-        sel.addEventListener('change', () => { saveSetting('pod-voice-' + plain(n), sel.value); if (state.mode === 'playing') playFrom(state.index); });
-        return el('label', { class: 'q-host' }, n + ' ', sel);
-      }));
-      qh.hidden = false;
+      const key = names.join('|') + '|' + els.voiceSelect.value.startsWith('claude:') + '|' + names.map((n, i) => podVoice(n, i)).join(',');
+      if (key === hostsKey && !force) return; hostsKey = key;
+      for (const qh of hostBoxes) {
+        if (!names.length || !els.voiceSelect.value.startsWith('claude:')) { qh.hidden = true; qh.replaceChildren(); continue; }
+        qh.replaceChildren(el('span', { text: '🎙' }), ...names.map((n, i) => {
+          const sel = el('select', { 'aria-label': `Voz de ${n}` }, ...CT_VOICES.map(([v, l]) => el('option', { value: v, text: l.replace(' (padrão)', '') })));
+          sel.value = podVoice(n, i);
+          sel.addEventListener('change', () => { saveSetting('pod-voice-' + plain(n), sel.value); syncHosts(true); if (state.mode === 'playing') playFrom(state.index); });
+          return el('label', { class: 'q-host' }, n + ' ', sel);
+        }));
+        qh.hidden = false;
+      }
     };
     const syncPlay = () => { syncHosts(); if (qp) { qp.textContent = state.mode === 'playing' ? 'Ⅱ' : '▶'; qp.disabled = !state.blocks.length; } };
     setInterval(syncPlay, 700); syncPlay();
