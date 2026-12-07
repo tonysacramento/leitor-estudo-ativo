@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.31</title>
+  <title>Leitor de Estudo Ativo • Versão 9.32</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -607,7 +607,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.31</div>
+      <div class="eyebrow">Estudo com áudio • v9.32</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -1186,12 +1186,24 @@
   els.voiceSelect.addEventListener('change', () => { saveSetting('voice', els.voiceSelect.value); saveSetting('voice-manual', 'yes'); });
 
   function normalizeText(raw) {
-    return raw.replace(/\r\n?/g, '\n').replace(/\u00AD/g, '')
-      // palavras quebradas por PDFs antigos: "u bíqua" → "ubíqua"; "coerente mente" → "coerentemente"
-      .replace(/(^|[\s(])([lu])\s(\p{Ll}{3,})/gmu, '$1$2$3')
-      .replace(/(\p{L}{2,}f)\s(\p{Ll}{2,})/gu, '$1$2')
-      .replace(/(\p{L}{3,}(?:nte|al|ar))\smente(?=[\s.,;:!?)]|$)/gmu, '$1mente')
-      .replace(/[\t\u00A0]+/g, ' ').replace(/[ ]{2,}/g, ' ').trim();
+    return joinSplitWords(raw.replace(/\r\n?/g, '\n').replace(/\u00AD/g, '')
+      .replace(/(^|[\s|–—-])[?\uFFFD](?=\s)/gm, '$1') // ícones do PDF sem letra viravam "?" soltos
+      .replace(/[\t\u00A0]+/g, ' ').replace(/[ ]{2,}/g, ' ').replace(/^ +| +$/gm, '').trim());
+  }
+  // "preci sa" → "precisa" quando a palavra inteira aparece em outro ponto do mesmo texto (PDFs lidos antes da correção).
+  const JOIN_STOP = new Set('a o e é as os ao à da de do das dos em no na nos nas um uma uns umas que se por para com sem sob ou mas mais seu sua seus suas não já há ser ter vai foi são lhe ele ela eles elas isso este esta esse essa nem como quando onde muito bem só ar ir dar'.split(' '));
+  function joinSplitWords(text) {
+    if (text.length > 1500000) return text;
+    const freq = new Map();
+    for (const w of text.toLowerCase().match(/\p{L}+/gu) || []) freq.set(w, (freq.get(w) || 0) + 1);
+    return text.replace(/(\p{L}{2,}) (?=(\p{Ll}+)(?!\p{L}))/gu, (m, a, b) => {
+      const la = a.toLowerCase(), lb = b.toLowerCase();
+      if (JOIN_STOP.has(la) || JOIN_STOP.has(lb) || /\p{Lu}/u.test(a.slice(1))) return m;
+      const whole = freq.get(la + lb) || 0, fa = freq.get(la) || 0, fb = freq.get(lb) || 0;
+      // 1) a palavra inteira existe no texto e os pedaços quase não aparecem sozinhos
+      if (whole && (fa <= Math.max(2, whole) || fb <= Math.max(2, whole))) return a;
+      return m;
+    });
   }
   function divideLongText(text, maxChars = 240) {
     const result = [];
@@ -3509,7 +3521,7 @@ ${blocos}
       el('strong', { text: n ? `☑ ${n} ${n === 1 ? 'arquivo selecionado' : 'arquivos selecionados'}` : '☑ Toque nos arquivos para selecionar' }),
       el('div', { class: 'q-actions' },
         el('button', { type: 'button', text: lib.sel.size === docs.length ? '☐ Nenhum' : '☑ Todos', onclick: () => { lib.sel = lib.sel.size === docs.length ? new Set() : new Set(docs.map(d => d.id)); libRender(true); } }),
-        btn('🎧 Podcast', 'pod', true), btn('📝 Resumo em áudio', 'res', true),
+        btn('🎧 Podcast', 'pod', true), btn('📝 Resumo em áudio', 'res', true), btn('❓ Questões I-L-E', 'q', true),
         el('button', { type: 'button', text: '✕ Cancelar', onclick: libSelStop })),
       st);
   }
@@ -3547,6 +3559,19 @@ ${clean(d.text).slice(0, 45000)}
           parts.push(`### PARTE ${i + 1}: ${d.name}\n${r.resumo}`);
         }
         material = parts.join('\n\n');
+      }
+      // ❓ Questões: guarda o material junto (para o "Localize" achar o trecho) e usa o gerador de questões I-L-E
+      if (kind === 'q') {
+        const name = `❓ Base das questões: ${docs[0].name.replace(/\.pdf$/i, '')}${docs.length > 1 ? ` + ${docs.length - 1}` : ''}`.slice(0, 110);
+        const text = material.replace(/^### PARTE (\d+): /gm, '## Parte $1: ');
+        const base = libAdd(name, { text, pdfPages: null, ignored: [] }, col);
+        lib.selCol = null; lib.sel = new Set();
+        await libSwitch(base.id, {});
+        document.querySelector('section[aria-label="Revisão com o Método I-L-E"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        ile.statusEl = prev;
+        await generateQuestions({ text, label: `${docs.length} ${docs.length === 1 ? 'arquivo' : 'arquivos'}${total > 60000 ? ' (resumidos antes)' : ''}` });
+        status(`❓ Questões de ${docs.length} arquivos. O material usado ficou salvo em “${col}” para o “Localize” achar os trechos.`);
+        return;
       }
       // 3) o conteúdo final, ligando os temas entre os arquivos
       const minutes = Math.min(20, Math.max(6, Math.round(docs.length * 2.5)));
@@ -3755,7 +3780,7 @@ ${material}
         rnHold.append(el('button', { type: 'button', class: 'lib-colsort', text: '✏️ Renomear esta pasta', onclick: () => libRenameMenu(col, rnHold) }));
         sub.append(rnHold, mvHold);
         if (lib.selCol === col) sub.append(libSelBar(col, docs));
-        else if (docs.length) sub.append(el('button', { type: 'button', class: 'lib-colsort multi-start', text: '☑ Selecionar vários → 🎧 podcast ou 📝 resumo em áudio', onclick: () => libSelStart(col) }));
+        else if (docs.length) sub.append(el('button', { type: 'button', class: 'lib-colsort multi-start', text: '☑ Selecionar vários → 🎧 podcast, 📝 resumo ou ❓ questões', onclick: () => libSelStart(col) }));
         docs.forEach(d => sub.append(libItem(d, true)));
         if (!docs.length) sub.append(Object.assign(document.createElement('li'), { className: 'hint', textContent: libCols().some(c => c.startsWith(col + ' › ')) ? 'Os arquivos estão nas subpastas logo abaixo (↳).' : 'Pasta vazia: use ＋ Arquivos ou 📁 Pasta com ela aberta.' }));
         const delAll = document.createElement('button'); delAll.type = 'button'; delAll.className = 'lib-delall';
