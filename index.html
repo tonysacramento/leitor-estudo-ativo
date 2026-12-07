@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.32</title>
+  <title>Leitor de Estudo Ativo • Versão 9.33</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -209,7 +209,7 @@
     .ex-gap { display: inline-block; margin: 0 2px; }
     .ex-text { line-height: 2.1; }
     @media (max-width: 740px) { .perfil-opts { grid-template-columns: 1fr; } .flow { flex-direction: column; } .flow-step { flex: 0 0 auto; } .flow-arrow { transform: rotate(90deg); } }
-    .pomo { position: fixed; z-index: 950; right: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); width: min(340px, calc(100vw - 28px)); background: var(--surface); border: 2px solid var(--primary); border-radius: 16px; box-shadow: var(--shadow); padding: 10px 12px; }
+    .pomo { position: fixed; z-index: 1100; right: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); width: min(340px, calc(100vw - 28px)); background: var(--surface); border: 2px solid var(--primary); border-radius: 16px; box-shadow: var(--shadow); padding: 10px 12px; }
     .pomo[hidden] { display: none; }
     .pomo.pausa { border-color: #1f8a4c; }
     .pomo-main { display: flex; align-items: baseline; gap: 10px; justify-content: space-between; }
@@ -403,6 +403,8 @@
     .book-mini { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: .85rem; line-height: 1; }
     .book-top { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: 6px; padding: calc(env(safe-area-inset-top, 0px) + 6px) 10px 6px; background: var(--bk-bar); border-bottom: 1px solid var(--bk-line); transform: translateY(-105%); transition: transform .22s ease; font-family: system-ui, sans-serif; }
     .book-top button { border: 0; padding: 8px 11px; font-size: 1.05rem; }
+    @media (max-width: 520px) { .book-top { gap: 2px; padding-left: 4px; padding-right: 4px; } .book-top button { padding: 7px 7px; font-size: 1rem; } .book-top .bk-ile-btn { padding: 6px 6px; font-size: .85rem; } }
+    body:has(.book:not([hidden])) .pomo { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 58px); } /* no livro, o pomodoro fica no alto para não cobrir os controles */
     .book-title { flex: 1; min-width: 0; font-weight: 700; font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .book-panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 12px); background: var(--bk-bar); border-top: 1px solid var(--bk-line); transform: translateY(105%); transition: transform .22s ease; font-family: system-ui, sans-serif; }
     .book.chrome .book-top, .book.chrome .book-panel { transform: none; }
@@ -607,7 +609,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.32</div>
+      <div class="eyebrow">Estudo com áudio • v9.33</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -973,6 +975,8 @@
     <button type="button" id="bkTocBtn" aria-label="Sumário" title="Sumário">☰</button>
     <button type="button" id="bkLibBtn" aria-label="Lista de arquivos" title="Arquivos">📚</button>
     <div class="book-title" id="bkTitle">Texto de estudo</div>
+    <button type="button" id="bkPomoBtn" aria-label="Pomodoro" title="Pomodoro">🍅</button>
+    <button type="button" id="bkCfBtn" aria-label="Conforto visual: luz azul, brilho e modo noturno" title="Conforto visual">👁</button>
     <button type="button" id="bkFull" aria-label="Tela cheia" title="Tela cheia">⛶</button>
     <button type="button" id="bkIleBtn" class="bk-ile-btn" aria-label="Questões pelo Método I-L-E" title="Questões I-L-E">❓ I-L-E</button>
     <button type="button" id="bkSetBtn" aria-label="Aparência do texto" title="Aparência"><span style="font-family:Georgia,serif">Aa</span></button>
@@ -7244,7 +7248,7 @@ ${t.text}
   $('cfClose').addEventListener('click', () => { $('comfort').hidden = true; });
   $('cfDone').addEventListener('click', () => { $('comfort').hidden = true; });
   // Tocar fora do painel também fecha.
-  document.addEventListener('pointerdown', e => { const p = $('comfort'); if (!p.hidden && !p.contains(e.target) && !els.btnTheme.contains(e.target) && !$('bkComfort')?.contains(e.target)) p.hidden = true; }, true);
+  document.addEventListener('pointerdown', e => { const p = $('comfort'); if (!p.hidden && !p.contains(e.target) && !els.btnTheme.contains(e.target) && !$('bkComfort')?.contains(e.target) && !$('bkCfBtn')?.contains(e.target)) p.hidden = true; }, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') $('comfort').hidden = true; });
   document.querySelectorAll('#comfort [data-cf]').forEach(b => b.addEventListener('click', () => { cf.mode = b.dataset.cf; cfApply(true); }));
   $('cfWarm').addEventListener('input', e => { cf.warm = Number(e.target.value); cf.warmSet = true; cfApply(); });
@@ -7255,6 +7259,9 @@ ${t.text}
   setInterval(() => { if (cf.auto && document.documentElement.dataset.theme !== cfEffective()) cfApply(); }, 60000);
   // atalho dentro do livro
   $('bkComfort')?.addEventListener('click', () => { $('comfort').hidden = false; });
+  // No livro: 👁 e 🍅 direto na barra de cima
+  $('bkCfBtn')?.addEventListener('click', e => { e.stopPropagation(); const p = $('comfort'); p.hidden = !p.hidden; });
+  $('bkPomoBtn')?.addEventListener('click', e => { e.stopPropagation(); $('btnPomo').click(); });
   // Itens só de áudio ou de filtro de luz, escondidos no Modo Kindle
   [$('voiceSelect')?.closest('.field'), $('speedRange')?.closest('.field'), $('bgAudio')?.closest('label'), $('bgAudio')?.closest('label')?.nextElementSibling, $('cfAuto')?.closest('label')]
     .forEach(n => n?.classList.add('eink-hide'));
