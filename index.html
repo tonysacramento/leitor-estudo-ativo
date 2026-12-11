@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.33</title>
+  <title>Leitor de Estudo Ativo • Versão 9.35</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -609,7 +609,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.33</div>
+      <div class="eyebrow">Estudo com áudio • v9.35</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3043,13 +3043,15 @@ ${blocos}
 
   // Toques, gestos e teclado
   const inChromeUi = target => target.closest('.book-top, .book-panel, .book-sheet, .book-foot button');
+  // Seleção "de verdade" no livro (não um cursor perdido ou uma seleção fora do texto)
+  function bkHasSel() { const sel = window.getSelection(); return !!(sel && !sel.isCollapsed && sel.rangeCount && String(sel).trim() && bk.flow.contains(sel.getRangeAt(0).commonAncestorContainer)); }
   bk.root.addEventListener('click', event => {
     if (inChromeUi(event.target)) return;
     const fig = event.target.closest('figure.doc-fig');
     if (fig && !bk.longPressed && Date.now() >= bk.suppressUntil) { hooks.openViewer?.(fig.dataset.img); return; }
     if (bk.longPressed) { bk.longPressed = false; return; }
     if (Date.now() < bk.suppressUntil) return;
-    if (!window.getSelection()?.isCollapsed) return; // está selecionando texto
+    if (bkHasSel()) { if (Date.now() - (bk.selAt || 0) < 700) return; window.getSelection().removeAllRanges(); mkBar(false); } // seleção antiga: some e o toque vale normalmente
     if (bkAnySheet()) { bkSheets(null); return; }
     const x = event.clientX / window.innerWidth;
     if (x < .28) { bkChrome(false); bkTurn(-1); }
@@ -3078,10 +3080,14 @@ ${blocos}
   });
 
   let touchStart = null;
-  bk.stage.addEventListener('touchstart', e => { const t = e.touches[0]; touchStart = { x: t.clientX, y: t.clientY }; }, { passive: true });
+  bk.stage.addEventListener('touchstart', e => { const t = e.touches[0]; touchStart = { x: t.clientX, y: t.clientY, hadSel: bkHasSel() }; }, { passive: true });
   bk.stage.addEventListener('touchend', e => {
     if (!touchStart) return;
-    if (!window.getSelection()?.isCollapsed) { touchStart = null; return; } // arrastando a seleção
+    if (bkHasSel()) {
+      // seleção feita agora (arrastando): não vira a página; seleção antiga: some e a página vira normalmente
+      if (!touchStart.hadSel) { touchStart = null; return; }
+      window.getSelection().removeAllRanges(); mkBar(false);
+    }
     const t = e.changedTouches[0], dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
     touchStart = null;
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) {
@@ -5929,7 +5935,7 @@ ${listing}
     if (show) { const R = mkRange(); mk.erase.hidden = !(R && mkList().some(m => mkCmp(m.s, m.so, R.e, R.eo) < 0 && mkCmp(R.s, R.so, m.e, m.eo) < 0)); }
     mk.bar.hidden = !show;
   }
-  document.addEventListener('selectionchange', () => { mkBar(!!mkRange()); });
+  document.addEventListener('selectionchange', () => { const r = mkRange(); if (r && r.root === bk.flow) bk.selAt = Date.now(); mkBar(!!r); });
 
   // ---------- 🖼 Desenho dos esquemas (canvas → PNG) ----------
   async function drawFigure(spec) {
