@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.34</title>
+  <title>Leitor de Estudo Ativo • Versão 9.33</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -327,9 +327,6 @@
     .mk-bar .mk-main { font-size: 1.05rem; padding: 11px 14px; }
     .mk-bar button[hidden] { display: none; }
     .mk-bar button { background: #fffdf8; color: #2b2620; border: 0; border-radius: 10px; padding: 9px 11px; font-weight: 650; font-size: .95rem; }
-    .lib-search { display: flex; gap: 6px; margin: 8px 0 4px; }
-    .lib-search input { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; }
-    .lib-where { font-weight: 600; }
     .multi-bar { border: 2px solid var(--primary); border-radius: 12px; padding: 10px; margin: 6px 0; display: grid; gap: 6px; list-style: none; }
     .lib-item.selecting .lib-open { border: 1px dashed var(--border); }
     .lib-item.picked .lib-open { outline: 2px solid var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
@@ -605,8 +602,6 @@
     <button type="button" id="libSortUndo" class="lib-add" hidden>↶ Desfazer</button>
   </div>
   <label class="toggle lib-auto"><input type="checkbox" id="libAuto" checked> Ao terminar, seguir para o próximo</label>
-  <div class="lib-search"><input type="search" id="libSearch" placeholder="🔎 Buscar arquivo pelo nome" aria-label="Buscar arquivo pelo nome" autocomplete="off"><button type="button" id="libSearchClear" aria-label="Limpar a busca" hidden>✕</button></div>
-  <p id="libSearchInfo" class="hint" role="status" hidden></p>
   <ol id="libList" class="lib-list"></ol>
   <p id="libEmpty" class="hint">Nenhum arquivo ainda. Suba uma pasta (cada subpasta vira uma matéria) ou vários PDFs: eles ficam guardados aqui e cada matéria é preparada quando você toca nela.</p>
 </aside>
@@ -614,7 +609,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.34</div>
+      <div class="eyebrow">Estudo com áudio • v9.33</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3766,20 +3761,7 @@ ${material}
     lib.renderAt = Date.now();
     lib.meta.open ||= {};
     const nodes = [];
-    // 🔎 Busca: mostra só os arquivos cujo nome tem o que foi digitado, com a pasta de cada um
-    const q = plain(lib.query || '').trim();
-    if (q) {
-      const words = q.split(/\s+/);
-      const hits = lib.docs.filter(d => { const n = plain(d.name + ' ' + colOf(d)); return words.every(w => n.includes(w)); });
-      for (const d of hits) {
-        const li = libItem(d, true);
-        li.querySelector('.lib-meta')?.prepend(Object.assign(document.createElement('span'), { className: 'lib-where', textContent: '📁 ' + colOf(d) + ' • ' }));
-        nodes.push(li);
-      }
-      const info = $('libSearchInfo'); info.hidden = false;
-      info.textContent = hits.length ? `${hits.length} ${hits.length === 1 ? 'arquivo encontrado' : 'arquivos encontrados'}. Toque para abrir.` : 'Nenhum arquivo com esse nome.';
-    } else { const info = $('libSearchInfo'); if (info) info.hidden = true; }
-    for (const col of q ? [] : libCols()) {
+    for (const col of libCols()) {
       const open = !!lib.meta.open[col];
       const g = document.createElement('li'); g.className = 'lib-group' + (open ? ' open' : ''); g.dataset.col = col;
       { let depth = 0, c = col; while (colParent(c) && libCols().includes(colParent(c))) { depth++; c = colParent(c); } if (depth) g.style.marginLeft = Math.min(depth, 4) * 16 + 'px'; }
@@ -5043,8 +5025,6 @@ ${t.text}
   }
   function libSelectCol(col) { lib.meta.col = col; lib.meta.open ||= {}; if (col) lib.meta.open[col] = true; libSaveMeta(true); libRender(true); }
   function libRenderCols() {}
-  $('libSearch').addEventListener('input', e => { lib.query = e.target.value; $('libSearchClear').hidden = !e.target.value; libRender(true); });
-  $('libSearchClear').addEventListener('click', () => { lib.query = ''; $('libSearch').value = ''; $('libSearchClear').hidden = true; libRender(true); $('libSearch').focus(); });
 
   // Guarda os arquivos originais (rápido); o texto é extraído quando a pasta é aberta.
   const isStudyFile = f => /\.(pdf|txt|md|markdown)$/i.test(f.name) || f.type === 'application/pdf' || (f.type || '').startsWith('text/');
