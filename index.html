@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.41</title>
+  <title>Leitor de Estudo Ativo • Versão 9.42</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -332,6 +332,11 @@
     .acct-box { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
     .acct-box[hidden] { display: none; }
     .lib-gplay { min-width: 38px; padding: 6px 8px; font-size: 1rem; }
+    .pv-sum { font-weight: 650; margin: 4px 0; }
+    .pv-list { display: grid; gap: 6px; margin-top: 8px; }
+    .pv-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 6px; flex-wrap: wrap; }
+    .pv-name { display: grid; min-width: 0; flex: 1 1 200px; }
+    .pv-btns { display: flex; gap: 6px; }
     .lib-search { display: flex; gap: 6px; margin: 8px 0 4px; }
     .lib-search input { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; }
     .lib-where { font-weight: 600; }
@@ -620,7 +625,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.41</div>
+      <div class="eyebrow">Estudo com áudio • v9.42</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -2269,7 +2274,9 @@ ${text}
     const t = checkText(scope); if (!t) return;
     const count = Number(ile.count.value) || 10, style = ile.style.value;
     ile.lastKind = 'questions';
-    const data = await ask(questionsPrompt(t.text, ile.focus.value.trim(), count, style), `Gerando ${count} questões`);
+    let prompt = questionsPrompt(t.text, ile.focus.value.trim(), count, style);
+    if (opts?.styleNote) prompt = prompt.replace('Varie os comandos', opts.styleNote + '\nVarie os comandos');
+    const data = await ask(prompt, `Gerando ${count} questões`);
     if (!data) return;
     const list = (data.questoes || []).filter(q => q && q.enunciado && Array.isArray(q.alternativas) && q.alternativas.length >= 2);
     if (!list.length) { ileStatus('Não vieram questões válidas. Tente novamente.', true); return; }
@@ -6156,6 +6163,138 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
     const strict = pick(true);
     return strict.length ? strict : pick(false);
   }
+  // ===================== 📝 Provas anteriores: questões REAIS separadas por tema + inéditas no estilo da banca =====================
+  const pv = { busy: false };
+  const pvBank = () => { try { const b = JSON.parse(loadSetting('provas-bank', '{}')) || {}; b.items ||= []; b.done ||= {}; b.meta ||= {}; return b; } catch (_) { return { items: [], done: {}, meta: {} }; } };
+  const pvSave = b => saveSetting('provas-bank', JSON.stringify(b));
+  const pvTemas = () => [...new Set((ed.data.detail?.materias || []).map(m => m.nome).filter(Boolean))];
+  const pvCol = () => `${edBaseCol()} › Provas anteriores`;
+  const pvDocs = () => lib.docs.filter(d => colOf(d) === pvCol());
+  const pvTemaText = tema => lib.docs.filter(d => plain(colLeaf(colOf(d))) === plain(matFolder(tema)) && d.text).map(d => d.text).join('\n\n').slice(0, 45000);
+  function pvSplit(text, size = 28000) {
+    const out = []; let i = 0;
+    while (i < text.length) { let j = Math.min(text.length, i + size); if (j < text.length) { const k = text.lastIndexOf('\n', j); if (k > i + size * 0.6) j = k; } out.push(text.slice(i, j)); i = j; }
+    return out;
+  }
+  async function pvExtract(say) {
+    if (pv.busy) return; pv.busy = true;
+    const bank = pvBank(), temas = pvTemas();
+    try {
+      const todo = pvDocs().filter(d => !bank.done[d.id]);
+      if (!todo.length) { say('Todas as provas já foram separadas por tema.'); return; }
+      for (const [n, d] of todo.entries()) {
+        if (d.pending && !(await prepareDoc(d))) { say(`Não consegui ler “${d.name}”.`, true); continue; }
+        const parts = pvSplit(d.text || '');
+        let banca = '', ano = '', got = 0;
+        for (const [k, part] of parts.entries()) {
+          const data = await ask(`${ILE_RULES}
+O MATERIAL é a parte ${k + 1} de ${parts.length} de uma PROVA DE CONCURSO ANTERIOR. Extraia TODAS as questões COMPLETAS desta parte (ignore uma questão cortada no começo ou no fim). NÃO invente nada.
+- Copie enunciado e alternativas fielmente (só corrija quebras de linha e hifenização). Certo/Errado: alternativas [{"letra":"C","texto":"Certo"},{"letra":"E","texto":"Errado"}].
+- "tema": escolha EXATAMENTE um destes (o que mais combina com o assunto da questão): ${JSON.stringify([...temas, 'Outro'])}.
+- "correta": só se o gabarito aparecer no material (tabela "Gabarito", letra marcada etc.); se não aparecer, "".
+- "banca", "ano" e "cargo": se aparecerem na prova; senão "".
+Responda APENAS com JSON válido: {"banca":"","ano":"","cargo":"","questoes":[{"numero":"","enunciado":"","alternativas":[{"letra":"A","texto":""}],"correta":"","tema":""}],"gabarito":{"1":"A"}}
+(Em "gabarito", liste número→letra se houver uma tabela de gabarito nesta parte.)
+
+MATERIAL:
+"""
+${part}
+"""`, `Separando as questões de “${d.name.slice(0, 40)}” (${n + 1}/${todo.length}, parte ${k + 1}/${parts.length})`, { expect: 9000 });
+          if (!data) continue;
+          banca ||= data.banca || ''; ano ||= data.ano || '';
+          const gab = data.gabarito || {};
+          for (const q of data.questoes || []) {
+            if (!q?.enunciado || !Array.isArray(q.alternativas) || q.alternativas.length < 2) continue;
+            const id = `${d.id}_${q.numero || bank.items.length}`;
+            if (bank.items.some(x => x.id === id)) continue;
+            bank.items.push({ id, src: d.id, srcName: d.name, numero: String(q.numero || ''), enunciado: q.enunciado, alternativas: q.alternativas, correta: q.correta || gab[q.numero] || '', tema: temas.includes(q.tema) ? q.tema : 'Outro' });
+            got++;
+          }
+          // gabarito no fim da prova: completa as questões que ficaram sem resposta
+          for (const it of bank.items) if (it.src === d.id && !it.correta && gab[it.numero]) it.correta = gab[it.numero];
+        }
+        bank.done[d.id] = true; bank.meta[d.id] = { banca, ano, n: got };
+        pvSave(bank);
+        say(`✓ “${d.name}”: ${got} questões separadas por tema.`);
+      }
+    } finally { pv.busy = false; }
+  }
+  // ▶ Treinar com questões REAIS do tema: o app aplica o I-L-E sem mudar o enunciado
+  async function pvTrain(tema) {
+    const bank = pvBank(), n = Number(ile.count.value) || 10;
+    const pick = shuffle(bank.items.filter(x => x.tema === tema)).slice(0, n);
+    if (!pick.length) return;
+    const src = q => { const m = bank.meta[q.src] || {}; return [m.banca, m.ano].filter(Boolean).join(' • ') || q.srcName; };
+    document.querySelector('section[aria-label="Revisão com o Método I-L-E"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const material = pvTemaText(tema);
+    const data = await ask(`${ILE_RULES}
+Abaixo estão ${pick.length} QUESTÕES REAIS de provas anteriores sobre "${tema}". Aplique a cada uma o MÉTODO I-L-E SEM alterar enunciado nem alternativas.
+- Se "correta" estiver preenchida, ela é o gabarito oficial: use-a e marque "gabarito_do_arquivo": true. Se estiver vazia, resolva a questão e marque "gabarito_do_arquivo": false.
+- L (Localizar): um trecho LITERAL do MATERIAL DE ESTUDO que sustenta a resposta, se houver; senão explique em "explicacao" com base na teoria.
+Responda APENAS com JSON válido: {"questoes":[{"numero":"","enunciado":"","alternativas":[{"letra":"A","texto":""}],"correta":"letra","gabarito_do_arquivo":true,"identificar":{"comando":"","palavras_chave":[""]},"localizar":{"trecho":"","explicacao":""},"eliminar":[{"letra":"","motivo":""}],"dica":""}]}
+
+QUESTÕES:
+${JSON.stringify(pick.map(q => ({ numero: q.numero, fonte: src(q), enunciado: q.enunciado, alternativas: q.alternativas, correta: q.correta })))}
+${material ? `\nMATERIAL DE ESTUDO:\n"""\n${material}\n"""` : ''}`, `Preparando ${pick.length} questões reais de ${tema}`, { expect: pick.length * 900 });
+    if (!data) return;
+    const list = (data.questoes || []).filter(q => q?.enunciado && Array.isArray(q.alternativas) && q.alternativas.length >= 2)
+      .map((q, i) => ({ ...q, origem: 'arquivo', enunciado: `[${src(pick[i] || pick[0])}${q.numero ? ` • Questão ${q.numero}` : ''}] ${q.enunciado}` }));
+    if (!list.length) { ileStatus('Não consegui preparar as questões agora. Tente de novo.', true); return; }
+    ile.lastKind = 'extract'; renderQuestions(list);
+    const own = list.filter(q => q.gabarito_do_arquivo !== false).length;
+    ileStatus(`📝 ${list.length} questões REAIS de provas anteriores sobre ${tema}. Gabarito oficial em ${own} de ${list.length}${own < list.length ? ' (as outras foram resolvidas pela IA: confira no gabarito da prova)' : ''}.`);
+  }
+  // ✨ Inéditas no estilo da banca: usa questões reais como modelo
+  async function pvNew(tema) {
+    const bank = pvBank();
+    const models = shuffle(bank.items.filter(x => x.tema === tema)).slice(0, 4);
+    const all = models.length >= 2 ? models : [...models, ...shuffle(bank.items.filter(x => x.tema !== tema)).slice(0, 4 - models.length)];
+    const bancas = [...new Set(Object.values(bank.meta).map(m => m.banca).filter(Boolean))];
+    const detail = (ed.data.detail?.materias || []).find(m => m.nome === tema);
+    const material = pvTemaText(tema) || (detail ? `TÓPICOS DO EDITAL — ${tema}:\n${detail.topicos.map(t => '- ' + t).join('\n')}\n\n(Sem material de estudo desta matéria no app: crie as questões a partir do conteúdo técnico correto destes tópicos do edital, sem inventar normas nem números. Em "localizar", cite o tópico do edital e explique a base técnica.)\n\nQUESTÕES REAIS DESTE TEMA (só referência de assunto):\n${models.map(q => q.enunciado).join('\n')}` : '');
+    if (!material) { ileStatus('Ainda não há material deste tema. Gere o material do dia dele ou adicione arquivos na pasta da matéria.', true); return; }
+    document.querySelector('section[aria-label="Revisão com o Método I-L-E"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const styleNote = `ESTILO DA BANCA${bancas.length ? ` (${bancas.join(', ')})` : ''}: imite o jeito destas questões REAIS de provas anteriores — tamanho e tom do enunciado, tipo de comando, nível de dificuldade e as pegadinhas. NÃO copie as questões; crie questões NOVAS sobre o material. Comece cada enunciado com "[Inédita no estilo da banca]".
+EXEMPLOS REAIS:
+${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.letra}) ${a.texto}`).join('\n')}`).join('\n\n')}`;
+    await generateQuestions({ text: material, label: `${tema} (estilo da banca)`, styleNote });
+  }
+  function pvPanel() {
+    const bank = pvBank(), temas = pvTemas(), docs = pvDocs();
+    const pending = docs.filter(d => !bank.done[d.id]).length;
+    const box = el('div', { class: 'block pv-panel' });
+    const st = el('p', { class: 'hint', role: 'status' });
+    const say = (m, e) => { st.textContent = m; st.classList.toggle('error', !!e); };
+    const file = Object.assign(el('input', { type: 'file', class: 'file-input-hidden', multiple: true, accept: '.pdf,.txt,application/pdf,text/plain' }), {});
+    file.addEventListener('change', async () => {
+      const col = edCol('Provas anteriores'); let n = 0;
+      for (const f of file.files) { say(`Lendo “${f.name}”…`); try { const r = await readFile(f, state.importJob); if (r?.text?.trim()) { libAdd(f.name, r, col); n++; } } catch (e) { say(`Não consegui ler “${f.name}”: ${e?.message || e}`, true); } }
+      file.value = '';
+      if (n) { say(`${n} ${n === 1 ? 'prova adicionada' : 'provas adicionadas'}. Separando as questões por tema…`); await pvExtract(say); }
+      $('edReview').replaceChildren(pvPanel());
+    });
+    const metas = Object.values(bank.meta);
+    const resumo = bank.items.length
+      ? `${bank.items.length} questões reais de ${docs.length} ${docs.length === 1 ? 'prova' : 'provas'}${metas.some(m => m.banca) ? ` • ${[...new Set(metas.map(m => [m.banca, m.ano].filter(Boolean).join(' ')).filter(Boolean))].join(', ')}` : ''}`
+      : 'Nenhuma prova ainda.';
+    box.append(
+      el('h4', { text: '📝 Provas anteriores' }),
+      el('p', { class: 'hint', text: 'Suba provas anteriores em PDF (o PCI Concursos tem provas e gabaritos de graça; prefira a mesma banca e cargos parecidos). O app separa as questões por tema do edital: você treina com questões REAIS e pode gerar INÉDITAS no estilo da banca.' }),
+      el('p', { class: 'pv-sum', text: resumo }),
+      el('div', { class: 'q-actions' },
+        el('button', { type: 'button', class: 'primary', text: '📄 Adicionar provas (PDF)', onclick: () => file.click() }),
+        pending ? el('button', { type: 'button', text: `🔎 Separar ${pending} ${pending === 1 ? 'prova' : 'provas'} por tema`, onclick: async () => { await pvExtract(say); $('edReview').replaceChildren(pvPanel()); } }) : null),
+      file, st);
+    if (bank.items.length) {
+      const rows = [...temas, 'Outro'].map(t => ({ t, n: bank.items.filter(x => x.tema === t).length })).filter(r => r.n || r.t !== 'Outro');
+      box.append(el('div', { class: 'pv-list' }, ...rows.map(r => el('div', { class: 'pv-row' },
+        el('div', { class: 'pv-name' }, el('strong', { text: r.t }), el('span', { class: 'hint', text: r.n ? `${r.n} ${r.n === 1 ? 'questão real' : 'questões reais'}` : 'sem questões reais' })),
+        el('div', { class: 'pv-btns' },
+          Object.assign(el('button', { type: 'button', class: 'primary', text: '▶ Reais', title: 'Treinar com questões reais de provas anteriores', onclick: () => pvTrain(r.t) }), { disabled: !r.n }),
+          r.t !== 'Outro' ? el('button', { type: 'button', text: '✨ Inéditas', title: 'Questões novas no estilo da banca', onclick: () => pvNew(r.t) }) : null)))));
+    }
+    return box;
+  }
   function edOpenReview(daysBack) {
     const p = ed.data.reviewPrefs ||= { days: 7, formato: 'resumo', modo: 'ouvir', sel: null };
     if (daysBack !== undefined) p.days = daysBack;
@@ -6617,7 +6756,7 @@ ${material}
     } else if (missed.length) card.append(edMissedCard(missed));
     blocks.forEach((b, i) => card.append(blockBox(view, i, b)));
     card.append(el('div', { id: 'edReview' }));
-    card.append(el('div', { class: 'q-actions' }, el('button', { type: 'button', class: 'primary', text: '✨ Preparar o dia todo', title: 'Gera o que falta, junta todas as matérias num livro e carrega no leitor', onclick: () => { const r = $('edReview'); r.dataset.open = 'book'; r.replaceChildren(edBookPanel(blocks.map((b, i) => ({ d: view, i, b })), 'Estudo do dia', 'open') || el('p', { class: 'hint', text: 'Este dia não tem matérias de teoria ou questões para virar livro.' })); r.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }), el('button', { type: 'button', class: 'primary', text: '🍅 Começar com Pomodoro', onclick: () => hooks.pomoStart?.() }), el('button', { type: 'button', text: '⏰ Lembrete', onclick: () => edReminderPanel() }), el('button', { type: 'button', text: '📚 Livro do dia', onclick: () => { const r = $('edReview'); if (r.dataset.open === 'book') { r.replaceChildren(); r.dataset.open = ''; return; } r.dataset.open = 'book'; r.replaceChildren(edBookPanel(blocks.map((b, i) => ({ d: view, i, b })), 'Estudo do dia') || el('p', { class: 'hint', text: 'Este dia não tem matérias de teoria ou questões para virar livro.' })); r.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }), el('button', { type: 'button', text: '📟 Dia todo no Kindle', onclick: () => hooks.kindleDay(view, blocks) }), el('button', { type: 'button', text: '🔁 Revisão', onclick: () => { $('edReview').dataset.open = ''; edOpenReview(); } }), el('button', { type: 'button', text: '⚙ Edital, vaga e cronograma', onclick: () => { $('edSetup').open = true; $('edSetup').scrollIntoView({ behavior: 'smooth', block: 'start' }); } })));
+    card.append(el('div', { class: 'q-actions' }, el('button', { type: 'button', class: 'primary', text: '✨ Preparar o dia todo', title: 'Gera o que falta, junta todas as matérias num livro e carrega no leitor', onclick: () => { const r = $('edReview'); r.dataset.open = 'book'; r.replaceChildren(edBookPanel(blocks.map((b, i) => ({ d: view, i, b })), 'Estudo do dia', 'open') || el('p', { class: 'hint', text: 'Este dia não tem matérias de teoria ou questões para virar livro.' })); r.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }), el('button', { type: 'button', class: 'primary', text: '🍅 Começar com Pomodoro', onclick: () => hooks.pomoStart?.() }), el('button', { type: 'button', text: '⏰ Lembrete', onclick: () => edReminderPanel() }), el('button', { type: 'button', text: '📚 Livro do dia', onclick: () => { const r = $('edReview'); if (r.dataset.open === 'book') { r.replaceChildren(); r.dataset.open = ''; return; } r.dataset.open = 'book'; r.replaceChildren(edBookPanel(blocks.map((b, i) => ({ d: view, i, b })), 'Estudo do dia') || el('p', { class: 'hint', text: 'Este dia não tem matérias de teoria ou questões para virar livro.' })); r.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }), el('button', { type: 'button', text: '📟 Dia todo no Kindle', onclick: () => hooks.kindleDay(view, blocks) }), el('button', { type: 'button', text: '🔁 Revisão', onclick: () => { $('edReview').dataset.open = ''; edOpenReview(); } }), el('button', { type: 'button', text: '📝 Provas anteriores', onclick: () => { const r = $('edReview'); if (r.dataset.open === 'pv') { r.replaceChildren(); r.dataset.open = ''; return; } r.dataset.open = 'pv'; r.replaceChildren(pvPanel()); r.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } }), el('button', { type: 'button', text: '⚙ Edital, vaga e cronograma', onclick: () => { $('edSetup').open = true; $('edSetup').scrollIntoView({ behavior: 'smooth', block: 'start' }); } })));
     box.replaceChildren(card);
   }
   edRenderVagas(); edRenderDetail(); edRenderToday();
@@ -7649,7 +7788,7 @@ ${chapters.map(c => `<item id="${c.id}" href="${c.id}.xhtml" media-type="applica
   // pastas, posições, ✓ concluídos, grifos, cronograma, caderno de erros e esquemas gerados. PDFs originais ficam no aparelho.
   const acct = { db: null, root: null, on: false, busy: false, applying: false, timer: null, firstAt: 0, err: '', idx: {},
     last: Number(loadSetting('acct-at', '0')) || 0 };
-  const ACCT_SET = /^(concurso|erros|perfil|disc-scores|pod-style|ile-style|ile-count|ile-scope|lib-meta|pod-voice-.+|bookparts-.+|pos-.+)$/;
+  const ACCT_SET = /^(provas-bank|concurso|erros|perfil|disc-scores|pod-style|ile-style|ile-count|ile-scope|lib-meta|pod-voice-.+|bookparts-.+|pos-.+)$/;
   const ACCT_CHUNK = 60000;
   const acctQ = (() => { try { return JSON.parse(loadSetting('acct-queue', '{}')) || {}; } catch (_) { return {}; } })();
   const acctSupd = (() => { try { return JSON.parse(loadSetting('acct-supd', '{}')) || {}; } catch (_) { return {}; } })();
