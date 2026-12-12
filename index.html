@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.36</title>
+  <title>Leitor de Estudo Ativo • Versão 9.37</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -614,7 +614,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.36</div>
+      <div class="eyebrow">Estudo com áudio • v9.37</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -6265,6 +6265,15 @@ ${material}
   function edMissedCard(missed) {
     const plan = ed.data.plan;
     const checks = missed.map(m => Object.assign(el('input', { type: 'checkbox' }), { checked: false }));
+    const onlyBtn = Object.assign(el('button', { type: 'button', class: 'primary', text: '📚 Estudar só os marcados', title: 'Gera o material e o livro só dos blocos marcados (eles não são dados como feitos)', onclick: () => {
+      const keys = missed.filter((m, k) => checks[k].checked).map(m => m.d + '#' + m.i);
+      if (!keys.length) return;
+      ed.catchup = true; ed.catchupOnly = new Set(keys); ed.bookAuto = true; edRenderToday();
+      $('edToday')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      edStatus(ile.sample || gem.key ? `📚 Montando o livro só com os ${keys.length} ${keys.length === 1 ? 'bloco marcado' : 'blocos marcados'}.` : 'Os blocos marcados estão logo abaixo. Para montar o livro, entre na sua conta do Claude.');
+    } }), { disabled: true });
+    const syncOnly = () => { const n = checks.filter(c => c.checked).length; onlyBtn.disabled = !n; onlyBtn.textContent = n ? `📚 Estudar só os ${n} marcados` : '📚 Estudar só os marcados'; };
+    checks.forEach(c => c.addEventListener('change', syncOnly));
     const finish = studiedAll => {
       const notStudied = [];
       missed.forEach((m, k) => { if (studiedAll === true || (studiedAll === null && checks[k].checked)) plan.done[m.d + '#' + m.i] = Date.now(); else notStudied.push(m); });
@@ -6279,10 +6288,11 @@ ${material}
     const days = [...new Set(missed.map(m => m.d))];
     return el('div', { class: 'block missed' },
       el('h4', { text: `📅 ${missed.length === 1 ? 'Ficou 1 bloco' : `Ficaram ${missed.length} blocos`} sem ✓ Feito ${days.length === 1 ? 'em ' + fmtDay(days[0]) : 'em dias anteriores'}` }),
-      el('p', { class: 'hint', text: 'Você estudou e esqueceu de marcar? Marque o que estudou. O que não estudou volta para o cronograma a partir de hoje.' }),
+      el('p', { class: 'hint', text: 'Você estudou e esqueceu de marcar? Marque o que estudou e toque em “Salvar o que marquei”. Ou marque os que quer estudar agora e toque em “📚 Estudar só os marcados”.' }),
       el('div', { class: 'missed-list' }, ...missed.map((m, k) => el('label', { class: 'toggle' }, checks[k], ` ${fmtDay(m.d)} • ${m.b.materia}${m.b.topicos?.[0] ? ' – ' + m.b.topicos[0] : ''} (${m.b.tipo})`))),
       el('div', { class: 'q-actions' },
-        el('button', { type: 'button', class: 'primary', text: '📚 Quero estudar agora', onclick: () => { ed.catchup = true; ed.bookAuto = true; edRenderToday(); $('edToday')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); edStatus(ile.sample || gem.key ? '📚 Recuperando o atraso: montando o livro com todo o conteúdo. Os blocos atrasados estão logo abaixo.' : 'Recuperando o atraso: os blocos atrasados estão logo abaixo. Para montar o livro, entre na sua conta do Claude.'); } }),
+        onlyBtn,
+        el('button', { type: 'button', class: 'primary', text: '📚 Quero estudar agora (todos)', onclick: () => { ed.catchupOnly = null; ed.catchup = true; ed.bookAuto = true; edRenderToday(); $('edToday')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); edStatus(ile.sample || gem.key ? '📚 Recuperando o atraso: montando o livro com todo o conteúdo. Os blocos atrasados estão logo abaixo.' : 'Recuperando o atraso: os blocos atrasados estão logo abaixo. Para montar o livro, entre na sua conta do Claude.'); } }),
         el('button', { type: 'button', text: '✓ Sim, estudei tudo', onclick: () => finish(true) }),
         el('button', { type: 'button', text: '↪ Não estudei: replanejar', onclick: () => finish(false) }),
         el('button', { type: 'button', text: 'Salvar o que marquei', onclick: () => finish(null) })));
@@ -6517,25 +6527,30 @@ ${material}
       acts.append(el('button', { type: 'button', text: done ? '↺ Desmarcar' : '✓ Feito', onclick: () => {
         if (done) delete plan.done[key]; else plan.done[key] = Date.now();
         edSave();
-        if (late && !done && !edMissed().length) { ed.catchup = false; edRenderToday(); edStatus('🎉 Atraso recuperado! Agora é seguir o cronograma de hoje.'); return; }
+        if (late && !done && !edMissed().length) { ed.catchup = false; ed.catchupOnly = null; edRenderToday(); edStatus('🎉 Atraso recuperado! Agora é seguir o cronograma de hoje.'); return; }
+        if (late && !done && ed.catchupOnly && !edMissed().some(m => ed.catchupOnly.has(m.d + '#' + m.i))) { ed.catchup = false; ed.catchupOnly = null; edRenderToday(); edStatus('🎉 Os blocos marcados estão feitos! Os outros atrasados continuam na lista.'); return; }
         edRenderToday();
       } }));
       box2.append(acts);
       return box2;
     };
+    const only = ed.catchup && ed.catchupOnly ? missed.filter(m => ed.catchupOnly.has(m.d + '#' + m.i)) : null;
+    if (only && !only.length) { ed.catchupOnly = null; ed.catchup = false; } // os marcados já foram feitos
     if (missed.length && ed.catchup) {
+      const list = only || missed;
       // 📚 Recuperar o atraso agora: os blocos atrasados aparecem para estudar já.
       card.append(el('div', { class: 'block missed' },
-        el('h4', { text: `📚 Recuperando o atraso: ${missed.length} ${missed.length === 1 ? 'bloco' : 'blocos'}` }),
+        el('h4', { text: `📚 Recuperando o atraso: ${list.length} ${list.length === 1 ? 'bloco' : 'blocos'}${only ? ` (só os marcados, de ${missed.length})` : ''}` }),
         el('p', { class: 'hint', text: 'Estude cada um e toque em ✓ Feito. Se não der tempo, o que sobrar pode ser replanejado.' }),
         el('div', { class: 'q-actions' },
           el('button', { type: 'button', class: 'primary', text: '🍅 Começar com Pomodoro', onclick: () => hooks.pomoStart?.() }),
           el('button', { type: 'button', text: '↪ Replanejar o que falta', onclick: () => { ed.catchup = false; const r = edReschedule(edMissed()); for (const m of missed) plan.asked[m.d] = true; edSave(); edRenderToday(); edStatus(`↪ Blocos restantes remarcados a partir de hoje.${r.extra ? ' Alguns ficaram como bloco extra perto da prova.' : ''}`); } }),
-          el('button', { type: 'button', text: 'Voltar ao dia de hoje', onclick: () => { ed.catchup = false; edRenderToday(); } }))));
+          only ? el('button', { type: 'button', text: `Mostrar todos os ${missed.length} atrasados`, onclick: () => { ed.catchupOnly = null; edRenderToday(); } }) : null,
+          el('button', { type: 'button', text: 'Voltar ao dia de hoje', onclick: () => { ed.catchup = false; ed.catchupOnly = null; edRenderToday(); } }))));
       const bookAuto = !!ed.bookAuto; ed.bookAuto = false;
-      const bookBox = edBookPanel(missed, 'Atraso', bookAuto);
+      const bookBox = edBookPanel(list, only ? 'Marcados' : 'Atraso', bookAuto);
       if (bookBox) card.append(bookBox);
-      missed.forEach(m => card.append(blockBox(m.d, m.i, m.b, true)));
+      list.forEach(m => card.append(blockBox(m.d, m.i, m.b, true)));
       card.append(el('h4', { class: 'catchup-sep', text: `Estudo de ${view === today ? 'hoje' : fmtDay(view)}` }));
     } else if (missed.length) card.append(edMissedCard(missed));
     blocks.forEach((b, i) => card.append(blockBox(view, i, b)));
