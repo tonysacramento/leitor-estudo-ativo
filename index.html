@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.38</title>
+  <title>Leitor de Estudo Ativo • Versão 9.39</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -328,6 +328,7 @@
     .mk-bar .mk-main { font-size: 1.05rem; padding: 11px 14px; }
     .mk-bar button[hidden] { display: none; }
     .mk-bar button { background: #fffdf8; color: #2b2620; border: 0; border-radius: 10px; padding: 9px 11px; font-weight: 650; font-size: .95rem; }
+    html, body { overflow-x: clip; }
     .lib-search { display: flex; gap: 6px; margin: 8px 0 4px; }
     .lib-search input { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; }
     .lib-where { font-weight: 600; }
@@ -335,7 +336,7 @@
     .lib-item.selecting .lib-open { border: 1px dashed var(--border); }
     .lib-item.picked .lib-open { outline: 2px solid var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
     .lib-check { font-size: 1.1em; }
-    .quickbar { position: sticky; top: 0; z-index: 900; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+    .quickbar { position: sticky; top: 0; z-index: 800; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 4px 14px rgba(0,0,0,.08); }
     .quickbar button { min-width: 44px; padding: 8px 12px; font-size: 1.05rem; }
     .quickbar .q-voice { flex: 1 1 180px; display: flex; align-items: center; gap: 6px; margin: 0; }
     .quickbar .q-voice select { flex: 1; min-width: 0; padding: 6px 8px; }
@@ -456,7 +457,7 @@
     .book.chrome .book-toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 150px); }
     @media (prefers-reduced-motion: reduce) { .book-flow, .book-top, .book-panel { transition: none !important; } }
     /* ===================== Lista de arquivos ===================== */
-    .library { position: fixed; top: 0; left: 0; bottom: 0; width: 300px; max-width: 86vw; z-index: 900; display: flex; flex-direction: column; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px); overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); box-shadow: var(--shadow); transform: translateX(-105%); transition: transform .22s ease; }
+    .library { position: fixed; top: 0; left: 0; bottom: 0; width: 300px; max-width: 86vw; z-index: 900; overflow-x: hidden; display: flex; flex-direction: column; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 16px) 14px calc(env(safe-area-inset-bottom, 0px) + 16px); overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); box-shadow: var(--shadow); transform: translateX(-105%); transition: transform .22s ease; }
     .library.open { transform: none; }
     .lib-backdrop { position: fixed; inset: 0; z-index: 899; background: rgba(0, 0, 0, .35); }
     .lib-backdrop[hidden] { display: none; }
@@ -615,7 +616,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.38</div>
+      <div class="eyebrow">Estudo com áudio • v9.39</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3915,7 +3916,8 @@ ${material}
     // Organiza o que já existe: "TRF3 › Material diário" passa a ficar dentro da pasta "TRF3"; o edital do concurso vai junto.
     try {
       if (ed.data.concurso && ed.data.docId) { const d = libDoc(ed.data.docId); if (d && colOf(d) === 'Editais') { d.col = edCol('Edital'); libDb.put(d); libDropEmpty('Editais'); } }
-      if (ed.data.concurso && libCols().some(c => /› (Material diário|Livros do dia|Revisões)$/.test(c))) edCol('Material diário');
+      { const c0 = libCols().find(c => /› (Material diário|Livros do dia|Revisões)$/.test(c)); if (ed.data.concurso && c0) edCol(c0.split(' › ').pop()); }
+      edSortMaterials();
       for (const c of libCols()) { const m = /^(.+) › (Material diário|Livros do dia|Revisões|Edital)$/.exec(c); if (m) libEnsureSub(m[1], c); }
       lib.docs = libCols().flatMap(c => lib.docs.filter(d => colOf(d) === c));
     } catch (e) { console.warn('pastas', e); }
@@ -5205,8 +5207,28 @@ ${t.text}
     lib.meta.cols = cols; libSaveMeta(true);
   }
   function libDropEmpty(col) { if (!lib.docs.some(d => colOf(d) === col)) { lib.meta.cols = (lib.meta.cols || []).filter(c => c !== col); libSaveMeta(true); libRender(true); } }
+  const matFolder = m => String(m || 'Material').replace(/\s*›\s*/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
+  // Material já gerado em "TRF3 › Material diário" vai para a pasta da matéria dele
+  function edSortMaterials() {
+    const plan = ed.data.plan; if (!plan) return 0;
+    const byDoc = {};
+    for (const day of Object.values(plan.days || {})) for (const b of day) if (b.docId) byDoc[b.docId] = b.materia;
+    let n = 0;
+    for (const d of lib.docs) {
+      const c = colOf(d); if (!/ › Material diário$/.test(c)) continue;
+      const mat = byDoc[d.id] || /^\d\d\/\d\d • ([^:]+):/.exec(d.name)?.[1];
+      if (!mat) continue;
+      d.col = edCol(matFolder(mat)); libDb.put(d); n++;
+    }
+    for (const c of libCols()) if (/ › Material diário$/.test(c) && !lib.docs.some(d => colOf(d) === c)) lib.meta.cols = (lib.meta.cols || []).filter(x => x !== c);
+    if (n) libSaveMeta(true);
+    return n;
+  }
   function edCol(sub) {
-    const base = edBaseCol(), full = `${base} › ${sub}`;
+    const base = edBaseCol();
+    // mesma pasta com outra grafia ("Devops, Devsecops…" × "DevOps, DevSecOps…"): usa a que já existe
+    const same = libCols().find(c => c.startsWith(base + ' › ') && !c.slice(base.length + 3).includes(' › ') && plain(c.slice(base.length + 3)) === plain(sub));
+    const full = same || `${base} › ${sub}`;
     if (ed.data.baseCol !== base) { ed.data.baseCol = base; edSave(); }
     // materiais antigos do mesmo concurso com outro nome de pasta (ex.: "TRF3 › …" com a sua pasta "TRF 3") vão junto
     for (const c of libCols()) {
@@ -6064,7 +6086,7 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
       parts.push(part);
     }
     const text = parts.join('\n\n');
-    const col = edCol('Material diário');
+    const col = edCol(matFolder(block.materia)); // cada matéria na sua pasta: TRF3 › DevOps, DevSecOps…
     const doc = libAdd(`${(opt.day || ed.data.view).split('-').reverse().slice(0, 2).join('/')} • ${block.materia}: ${data.titulo || block.topicos[0]}`.slice(0, 120), { text, pdfPages: null, ignored: [], images: figs }, col);
     block.docId = doc.id; edSave();
     if (!figs.length) { try { await addFigures(doc, { noReload: true, statusEl: ed.statusEl, say: edStatus, label: `Criando os esquemas de “${block.materia}”` }); } catch (_) {} } // a IA às vezes pula as figuras
@@ -6388,7 +6410,7 @@ ${material}
     const dd = new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
     const open = async (its, listen) => {
       const sec = chosenSection(its);
-      const doc = sec ? libAdd(`${its[0].b.materia} • ${sec.title}`.slice(0, 120), { text: `## ${sec.title}\n\n${sec.text}`, pdfPages: null, ignored: [] }, edCol('Livros do dia'))
+      const doc = sec ? libAdd(`${its[0].b.materia} • ${sec.title}`.slice(0, 120), { text: `## ${sec.title}\n\n${sec.text}`, pdfPages: null, ignored: [] }, edCol(matFolder(its[0].b.materia)))
         : its.length === 1 ? libDoc(its[0].b.docId)
         : libAdd(`📚 ${label} ${dd} • ${its.length} matérias`.slice(0, 120), { text: its.map(bookPartText).join('\n\n'), pdfPages: null, ignored: [] }, edCol('Livros do dia'));
       if (doc.id !== its[0]?.b.docId) saveSetting('bookparts-' + doc.id, JSON.stringify(its.map(it => it.b.docId)));
