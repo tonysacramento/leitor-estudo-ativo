@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.40</title>
+  <title>Leitor de Estudo Ativo • Versão 9.41</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -331,6 +331,7 @@
     html, body { overflow-x: clip; }
     .acct-box { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
     .acct-box[hidden] { display: none; }
+    .lib-gplay { min-width: 38px; padding: 6px 8px; font-size: 1rem; }
     .lib-search { display: flex; gap: 6px; margin: 8px 0 4px; }
     .lib-search input { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; }
     .lib-where { font-weight: 600; }
@@ -619,7 +620,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.40</div>
+      <div class="eyebrow">Estudo com áudio • v9.41</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3855,8 +3856,9 @@ ${material}
     if (!lib.activeId || lib.blocksRef !== state.blocks) return false;
     const i = lib.docs.findIndex(d => d.id === lib.activeId);
     lib.meta.done[lib.activeId] = true; lib.meta.pos[lib.activeId] = 0; libSaveMeta(true);
-    const next = lib.docs.slice(i + 1).find(d => colOf(d) === colOf(lib.docs[i]));
-    if (!lib.auto.checked || !next) { libRender(true); return false; }
+    const scoped = lib.playScope && inPlayScope(lib.docs[i]);
+    const next = lib.docs.slice(i + 1).find(d => scoped ? inPlayScope(d) && !d.pending : colOf(d) === colOf(lib.docs[i]));
+    if ((!lib.auto.checked && !scoped) || !next) { if (scoped && !next) { lib.playScope = null; status('✓ Pasta concluída.'); } libRender(true); return false; }
     const token = state.session;
     status(`“${lib.docs[i].name}” concluído. Abrindo “${next.name}”…`);
     if (bk.open) bkToast(`✓ Concluído • próximo: ${next.name}`, 2200);
@@ -5014,6 +5016,17 @@ ${t.text}
     btn.append(title, meta);
     btn.addEventListener('click', () => libToggleCol(col));
     head.append(btn);
+    // ▶ Ouvir a pasta (e subpastas) em sequência, de onde parou • ❓ questões do conteúdo da pasta
+    const scopeDocs = lib.docs.filter(d => colOf(d) === col || colOf(d).startsWith(col + ' › '));
+    if (scopeDocs.length) {
+      const play = document.createElement('button'); play.type = 'button'; play.className = 'lib-gplay';
+      play.textContent = '▶'; play.title = `Ouvir a pasta “${colLeaf(col)}” em sequência, de onde parou`; play.setAttribute('aria-label', play.title);
+      play.addEventListener('click', e => { e.stopPropagation(); libPlayCol(col); });
+      const q = document.createElement('button'); q.type = 'button'; q.className = 'lib-gplay';
+      q.textContent = '❓'; q.title = `Gerar questões I-L-E do conteúdo da pasta “${colLeaf(col)}”`; q.setAttribute('aria-label', q.title);
+      q.addEventListener('click', e => { e.stopPropagation(); libQuestionsCol(col); });
+      head.append(play, q);
+    }
     const del = document.createElement('button'); del.type = 'button'; del.className = 'lib-gdel'; del.textContent = '✕';
     del.textContent = '🗑'; del.title = `Apagar a pasta “${col}” e todos os arquivos dela`; del.setAttribute('aria-label', del.title);
     del.addEventListener('click', () => {
@@ -5022,6 +5035,27 @@ ${t.text}
     });
     head.append(del);
     return head;
+  }
+  const inPlayScope = d => lib.playScope && (colOf(d) === lib.playScope || colOf(d).startsWith(lib.playScope + ' › '));
+  // ▶ da pasta: começa no arquivo em andamento (ou no primeiro não concluído), na frase onde parou, e segue pela pasta
+  async function libPlayCol(col) {
+    const docs = lib.docs.filter(d => colOf(d) === col || colOf(d).startsWith(col + ' › '));
+    if (!docs.length) return;
+    lib.playScope = col;
+    const cur = docs.find(d => d.id === lib.activeId && !lib.meta.done[d.id]);
+    const pick = cur || docs.find(d => !lib.meta.done[d.id] && (lib.meta.pos[d.id] || 0) > 0) || docs.find(d => !lib.meta.done[d.id]) || docs[0];
+    if (pick.id === lib.activeId && lib.blocksRef === state.blocks && state.blocks.length) { if (state.mode !== 'playing') playFrom(state.index); }
+    else await libSwitch(pick.id, { autoplay: true });
+    status(`▶ Ouvindo a pasta “${colLeaf(col)}”: “${pick.name}”${(lib.meta.pos[pick.id] || 0) > 0 ? ` de onde parou` : ''}. No fim, segue para o próximo arquivo da pasta.`);
+    if (window.matchMedia('(max-width: 900px)').matches) $('libClose')?.click();
+  }
+  // ❓ da pasta: as questões usam até 12 arquivos (primeiro os não concluídos)
+  function libQuestionsCol(col) {
+    const docs = lib.docs.filter(d => colOf(d) === col || colOf(d).startsWith(col + ' › '));
+    const pick = [...docs.filter(d => !lib.meta.done[d.id]), ...docs.filter(d => lib.meta.done[d.id])].filter(d => !/^❓ Base das questões/.test(d.name)).slice(0, 12);
+    if (!pick.length) return;
+    if (docs.length > 12) status(`A pasta tem ${docs.length} arquivos: as questões usam 12 (primeiro os que você ainda não concluiu).`);
+    multiGen('q', pick);
   }
   // Apaga a pasta inteira: arquivos, imagens, originais guardados e posições de leitura.
   function libRemoveCol(col) {
