@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.39</title>
+  <title>Leitor de Estudo Ativo • Versão 9.40</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -329,6 +329,8 @@
     .mk-bar button[hidden] { display: none; }
     .mk-bar button { background: #fffdf8; color: #2b2620; border: 0; border-radius: 10px; padding: 9px 11px; font-weight: 650; font-size: .95rem; }
     html, body { overflow-x: clip; }
+    .acct-box { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
+    .acct-box[hidden] { display: none; }
     .lib-search { display: flex; gap: 6px; margin: 8px 0 4px; }
     .lib-search input { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; }
     .lib-where { font-weight: 600; }
@@ -574,6 +576,7 @@
     <div class="ed-days bkp-scope"><label><input type="radio" name="bkpScope" value="all" checked> Tudo</label><label><input type="radio" name="bkpScope" value="cols"> Escolher pastas</label></div>
     <div id="bkpCols" class="bkp-cols" hidden></div>
     <label class="toggle"><input type="checkbox" id="bkpFull" checked> Incluir os PDFs originais e as imagens (arquivo maior)</label>
+    <div id="acctBox" class="acct-box" hidden><p class="hint" id="acctStatus" role="status"></p><button type="button" id="acctSyncNow" class="lib-add">🔄 Sincronizar com a conta agora</button></div>
     <div class="lib-row"><button type="button" id="bkpExport" class="lib-add">💾 Salvar backup</button><button type="button" id="bkpImport" class="lib-add">📥 Restaurar backup</button></div>
     <input type="file" id="bkpFile" class="file-input-hidden" aria-hidden="true" tabindex="-1">
     <p class="hint" id="bkpStatus" role="status"></p>
@@ -616,7 +619,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.39</div>
+      <div class="eyebrow">Estudo com áudio • v9.40</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -3306,6 +3309,7 @@ ${blocos}
       getFile: id => run('files', 'readonly', s => s.get(id)),
       delFile: id => run('files', 'readwrite', s => s.delete(id)),
       imagesOf: docId => run('images', 'readonly', s => s.index('doc').getAll(docId)),
+      imagesOfId: id => run('images', 'readonly', s => s.get(id)),
       delImagesOf: docId => run('images', 'readwrite', s => {
         const req = s.index('doc').openCursor(docId);
         req.onsuccess = () => { const c = req.result; if (c) { c.delete(); c.continue(); } };
@@ -3922,6 +3926,7 @@ ${material}
       lib.docs = libCols().flatMap(c => lib.docs.filter(d => colOf(d) === c));
     } catch (e) { console.warn('pastas', e); }
     libRender(true);
+    setTimeout(() => hooks.acctInit?.(), 0); // ☁ biblioteca na conta do Claude
     const last = libDoc(lib.meta.activeId);
     if (last && !els.textInput.value.trim() && !lib.activeId) {
       await libSwitch(last.id, { quiet: true });
@@ -7603,6 +7608,202 @@ ${chapters.map(c => `<item id="${c.id}" href="${c.id}.xhtml" media-type="applica
     catch (e) { status('Não foi possível gerar o EPUB: ' + (e?.message || e), true); }
     finally { btn.disabled = false; }
   });
+
+
+  // ===================== ☁ Biblioteca na sua conta do Claude (só na página do Claude) =====================
+  // Cada pessoa tem uma área privada (data/users/<id>/) que só ela vê. Guarda: texto e dados de cada arquivo,
+  // pastas, posições, ✓ concluídos, grifos, cronograma, caderno de erros e esquemas gerados. PDFs originais ficam no aparelho.
+  const acct = { db: null, root: null, on: false, busy: false, applying: false, timer: null, firstAt: 0, err: '', idx: {},
+    last: Number(loadSetting('acct-at', '0')) || 0 };
+  const ACCT_SET = /^(concurso|erros|perfil|disc-scores|pod-style|ile-style|ile-count|ile-scope|lib-meta|pod-voice-.+|bookparts-.+|pos-.+)$/;
+  const ACCT_CHUNK = 60000;
+  const acctQ = (() => { try { return JSON.parse(loadSetting('acct-queue', '{}')) || {}; } catch (_) { return {}; } })();
+  const acctSupd = (() => { try { return JSON.parse(loadSetting('acct-supd', '{}')) || {}; } catch (_) { return {}; } })();
+  const acctSaveQ = () => { try { localStorage.setItem('leitor-ativo-acct-queue', JSON.stringify(acctQ)); localStorage.setItem('leitor-ativo-acct-supd', JSON.stringify(acctSupd)); } catch (_) {} };
+  const acctKey = k => k.replace(/[^A-Za-z0-9_\-.~:@+]/g, '_').slice(0, 180);
+  const acctHash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + s.length; };
+  const acctWait = ms => new Promise(r => setTimeout(r, ms));
+  function acctMark(kind, id) {
+    if (acct.applying) return;
+    acctQ[kind + '\u0001' + id] = Date.now(); acctSaveQ();
+    if (!acct.on) return;
+    clearTimeout(acct.timer);
+    const first = acct.firstAt || (acct.firstAt = Date.now());
+    acct.timer = setTimeout(() => acctFlush(), Date.now() - first > 60000 ? 500 : 5000); // junta várias mudanças numa ida só
+    acctDraw();
+  }
+  // Ganchos: mudanças nos arquivos, imagens geradas e configurações de estudo
+  { const prevDirty = syncDirty; syncDirty = key => { prevDirty(key); if (key && ACCT_SET.test(key) && !acct.applying) { acctSupd[key] = Date.now(); acctMark('set', key); } }; }
+  { const put = libDb.put, del = libDb.del, putImage = libDb.putImage;
+    libDb.put = doc => { if (!acct.applying && doc?.id) { doc.upd = Date.now(); acctMark('doc', doc.id); } return put(doc); };
+    libDb.del = id => { if (!acct.applying) acctMark('doc', id); return del(id); };
+    libDb.putImage = rec => { if (!acct.applying && /^fig/.test(rec?.id || '')) acctMark('img', rec.id); return putImage(rec); }; }
+
+  const acctStatus = (msg, err) => { acct.err = err ? msg : ''; const s = $('acctStatus'); if (s) { s.textContent = msg; s.classList.toggle('error', !!err); } };
+  function acctDraw() {
+    const box = $('acctBox'); if (!box) return;
+    box.hidden = !acct.on;
+    if (!acct.on || acct.err) return;
+    const pend = Object.keys(acctQ).length;
+    acctStatus(acct.busy ? '☁ Sincronizando com a sua conta…' : pend ? `☁ ${pend} ${pend === 1 ? 'mudança' : 'mudanças'} para enviar à sua conta…` : `☁ Biblioteca salva na sua conta do Claude • ${acct.last ? new Date(acct.last).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'ainda não sincronizada'}`);
+  }
+  const acctErr = e => {
+    const c = e?.code;
+    if (c === 'quota_exceeded') return 'O espaço da biblioteca na conta acabou. Apague arquivos que não usa mais (eles somem da conta também).';
+    if (c === 'invalid_argument') return 'A sua conta não pode guardar dados nesta página (abra a sua própria cópia do app).';
+    if (c === 'revoked') return 'O acesso à conta foi encerrado nesta página. Recarregue para tentar de novo.';
+    if (c === 'resource_exhausted') return 'Muitas mudanças seguidas. A sincronização tenta de novo em instantes.';
+    return 'Não deu para falar com a sua conta agora (' + (e?.message || c || e) + '). Tento de novo depois.';
+  };
+  // Escreve com calma (uma por vez) e tenta de novo uma vez em falha passageira.
+  async function acctW(fn) {
+    for (let k = 0; ; k++) {
+      try { await fn(); await acctWait(120); return; }
+      catch (e) { if (k < 2 && (e?.code === 'unavailable' || e?.code === 'resource_exhausted')) { await acctWait(1500 + Math.random() * 1500 * (k + 1)); continue; } throw e; }
+    }
+  }
+  const acctDocs = () => acct.root.collection('docs');
+  const acctText = () => acct.root.collection('text');
+  async function acctPushDoc(d) {
+    if (!d || d.pending) return;
+    const text = d.text || '', th = acctHash(text), chunks = Math.max(1, Math.ceil(text.length / ACCT_CHUNK));
+    const prev = acct.idx[d.id];
+    if (!prev || prev.th !== th) {
+      for (let k = 0; k < chunks; k++) { const t = text.slice(k * ACCT_CHUNK, (k + 1) * ACCT_CHUNK); await acctW(() => acctText().doc(`${d.id}_${k}`).set({ t })); }
+      for (let k = chunks; k < (prev?.chunks || 0); k++) await acctW(() => acctText().doc(`${d.id}_${k}`).delete());
+    }
+    const { text: _t, ...rest } = d;
+    const rec = { ...JSON.parse(JSON.stringify(rest)), upd: d.upd || d.added || Date.now(), th, chunks };
+    await acctW(() => acctDocs().doc(d.id).set(rec));
+    acct.idx[d.id] = rec;
+  }
+  async function acctPushDelete(id) {
+    const prev = acct.idx[id];
+    for (let k = 0; k < (prev?.chunks || 0); k++) await acctW(() => acctText().doc(`${id}_${k}`).delete());
+    const rec = { id, deleted: true, upd: Date.now() };
+    await acctW(() => acctDocs().doc(id).set(rec));
+    acct.idx[id] = rec;
+  }
+  async function acctPushSet(key) {
+    const v = loadSetting(key, null); if (v == null) return;
+    if (v.length > 240000) return; // grande demais para um documento: fica só neste aparelho
+    await acctW(() => acct.root.collection('set').doc(acctKey(key)).set({ k: key, v, upd: acctSupd[key] || Date.now() }));
+  }
+  async function acctPushImg(id) {
+    const rec = (await libDb.imagesOfId?.(id)) || null; if (!rec?.blob) return;
+    const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(''); fr.readAsDataURL(rec.blob); });
+    if (!url || url.length > 240000) return;
+    await acctW(() => acct.root.collection('img').doc(id).set({ id, docId: rec.docId, w: rec.w || 0, h: rec.h || 0, d: url }));
+  }
+  async function acctFlush() {
+    if (!acct.on || acct.busy) return;
+    acct.busy = true; acct.firstAt = 0; acctDraw();
+    try {
+      for (const key of Object.keys(acctQ)) {
+        const [kind, id] = key.split('\u0001');
+        if (kind === 'doc') { const d = libDoc(id); if (d) await acctPushDoc(d); else await acctPushDelete(id); }
+        else if (kind === 'set') await acctPushSet(id);
+        else if (kind === 'img') await acctPushImg(id);
+        delete acctQ[key]; acctSaveQ();
+      }
+      acct.last = Date.now(); saveSetting('acct-at', String(acct.last)); acct.err = '';
+    } catch (e) { acctStatus(acctErr(e), true); if (e?.code !== 'quota_exceeded') { clearTimeout(acct.timer); acct.timer = setTimeout(() => { acct.err = ''; acctFlush(); }, 60000); } }
+    finally { acct.busy = false; acctDraw(); }
+  }
+  // Sincronização completa: junta o que está na conta com o que está aqui (o mais recente vence; nada é apagado sem ter sido apagado de propósito).
+  async function acctSync() {
+    if (!acct.on || acct.busy) return;
+    acct.busy = true; acct.err = ''; acctDraw();
+    let pulled = 0, pushed = 0, removed = 0, reloadEd = false;
+    try {
+      // 1) Configurações de estudo
+      const sets = await acct.root.collection('set').limit(1000).get();
+      const remoteSet = {};
+      for (const s of sets.docs) { const v = s.data(); if (v?.k) remoteSet[v.k] = v; }
+      acct.applying = true;
+      try {
+        for (const [k, r] of Object.entries(remoteSet)) {
+          if ((r.upd || 0) <= (acctSupd[k] || 0)) continue;
+          if (k === 'lib-meta') {
+            try {
+              const m = JSON.parse(r.v), lm = lib.meta;
+              lm.cols = [...new Set([...(m.cols || []), ...(lm.cols || [])])];
+              lm.pos = { ...(lm.pos || {}), ...(m.pos || {}) }; lm.done = { ...(lm.done || {}), ...(m.done || {}) }; lm.open = { ...(lm.open || {}), ...(m.open || {}) };
+              lm.order = m.order || lm.order;
+              saveSetting('lib-meta', JSON.stringify(lm));
+            } catch (_) {}
+          } else { saveSetting(k, r.v); if (k === 'concurso') reloadEd = true; }
+          acctSupd[k] = r.upd;
+        }
+      } finally { acct.applying = false; }
+      for (const k of Object.keys(localStorage).map(x => x.replace(/^leitor-ativo-/, '')).filter(x => ACCT_SET.test(x))) {
+        if (!remoteSet[k] || (acctSupd[k] || 0) > (remoteSet[k].upd || 0)) { if (!acctSupd[k]) acctSupd[k] = Date.now(); acctQ['set\u0001' + k] = 1; }
+      }
+      // 2) Arquivos
+      const list = await acctDocs().limit(1000).get();
+      acct.idx = {};
+      for (const s of list.docs) { const r = s.data(); if (r?.id) acct.idx[r.id] = r; }
+      for (const r of Object.values(acct.idx)) {
+        const local = libDoc(r.id), lu = local ? (local.upd || local.added || 0) : 0;
+        if (r.deleted) {
+          if (local && lu <= r.upd) {
+            acct.applying = true;
+            try { await libDb.del(local.id); await libDb.delFile(local.id); await libDb.delImagesOf(local.id); } finally { acct.applying = false; }
+            lib.docs = lib.docs.filter(d => d.id !== local.id); removed++;
+          }
+          continue;
+        }
+        if (local && (local.pending ? false : lu >= r.upd - 1000)) continue;
+        acctStatus(`☁ Trazendo da sua conta: ${r.name || 'arquivo'}…`);
+        let text = '';
+        for (let k = 0; k < (r.chunks || 0); k++) { const c = await acctText().doc(`${r.id}_${k}`).get(); text += c.exists ? (c.data().t || '') : ''; }
+        if (acctHash(text) !== r.th) continue; // ainda chegando de outro aparelho: tenta na próxima
+        const { th, chunks, deleted, ...rest } = r;
+        const doc = { ...rest, text, pending: false };
+        for (const id of (doc.images || []).filter(id => /^fig/.test(id))) {
+          const im = await acct.root.collection('img').doc(id).get();
+          if (im.exists) { const v = im.data(); try { const blob = await (await fetch(v.d)).blob(); acct.applying = true; await libDb.putImage({ id, docId: doc.id, blob, w: v.w, h: v.h }); rememberImage({ id, blob, w: v.w, h: v.h }); } catch (_) {} finally { acct.applying = false; } }
+        }
+        acct.applying = true;
+        try { await libDb.put(doc); } finally { acct.applying = false; }
+        if (local) Object.assign(local, doc); else lib.docs.push(doc);
+        pulled++;
+      }
+      for (const d of lib.docs) {
+        if (d.pending) continue;
+        const r = acct.idx[d.id];
+        if (!r || (!r.deleted && (d.upd || d.added || 0) > r.upd + 1000)) { acctQ['doc\u0001' + d.id] = 1; pushed++; }
+      }
+      acctSaveQ();
+      if (pulled || removed) {
+        lib.meta.cols = [...new Set([...(lib.meta.cols || []), ...lib.docs.map(colOf)])];
+        const ord = new Map((lib.meta.order || []).map((id, i) => [id, i]));
+        lib.docs = libCols().flatMap(c => lib.docs.filter(d => colOf(d) === c).sort((a, b) => (ord.get(a.id) ?? 1e9) - (ord.get(b.id) ?? 1e9)));
+        libSaveMeta(true); libRender(true);
+      }
+      if (reloadEd) { try { ed.data = JSON.parse(loadSetting('concurso', '{}')) || {}; edRenderToday(); } catch (_) {} }
+      acct.last = Date.now(); saveSetting('acct-at', String(acct.last));
+    } catch (e) { acctStatus(acctErr(e), true); if (e?.code === 'invalid_argument') acct.on = false; }
+    finally { acct.applying = false; acct.busy = false; }
+    if (pulled || removed) status(`☁ Sua conta: ${pulled ? `${pulled} ${pulled === 1 ? 'arquivo trazido' : 'arquivos trazidos'}` : ''}${pulled && removed ? ' e ' : ''}${removed ? `${removed} ${removed === 1 ? 'apagado' : 'apagados'}` : ''} de outro aparelho.`);
+    if (Object.keys(acctQ).length && acct.on && !acct.err) { acctStatus(pushed ? `☁ Enviando ${pushed} ${pushed === 1 ? 'arquivo' : 'arquivos'} para a sua conta…` : '☁ Enviando mudanças…'); await acctFlush(); }
+    acctDraw();
+  }
+  async function acctInit() {
+    if (!window.claude?.use) return; // fora da página do Claude (app do GitHub)
+    try {
+      const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+      if (!db || !user) return;
+      const uid = await user.id(); if (!uid) return;
+      acct.db = db; acct.root = db.doc(`data/users/${uid}/leitor`); acct.on = true;
+      acctDraw();
+      await acctSync();
+    } catch (e) { console.warn('conta', e); }
+  }
+  hooks.acctInit = acctInit;
+  $('acctSyncNow')?.addEventListener('click', () => { acct.err = ''; acctSync(); });
+  // Ao voltar para a página depois de um tempo, traz o que mudou em outro aparelho
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && acct.on && Date.now() - acct.last > 120000) acctSync(); });
 
   progress(); controls();
   if (!hasSpeech) status('Este navegador não oferece síntese de voz; tente Chrome ou Edge atualizado.', true);
