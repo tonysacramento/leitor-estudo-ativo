@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.42</title>
+  <title>Leitor de Estudo Ativo • Versão 9.43</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -625,7 +625,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.42</div>
+      <div class="eyebrow">Estudo com áudio • v9.43</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -6169,7 +6169,31 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
   const pvSave = b => saveSetting('provas-bank', JSON.stringify(b));
   const pvTemas = () => [...new Set((ed.data.detail?.materias || []).map(m => m.nome).filter(Boolean))];
   const pvCol = () => `${edBaseCol()} › Provas anteriores`;
-  const pvDocs = () => lib.docs.filter(d => colOf(d) === pvCol());
+  const pvIn = d => { const c = colOf(d), b = pvCol(); return c === b || c.startsWith(b + ' › '); };
+  const pvDocs = () => lib.docs.filter(pvIn);
+  // Gabarito em arquivo separado: reconhecido pelo nome ou por ser um texto curto só com a tabela de respostas
+  const pvIsGab = d => /gabarito/i.test(d.name) || (!!d.text && d.text.length < 12000 && /gabarito/i.test(d.text) && !looksLikeQuiz(d.text.replace(/gabarito/gi, '')));
+  const pvNum = s => { const n = parseInt(String(s ?? '').replace(/\D+/g, ''), 10); return Number.isFinite(n) ? String(n) : String(s ?? ''); };
+  const pvKey = name => plain(String(name).replace(/\.[a-z0-9]+$/i, '')).replace(/\b(prova|provas|gabarito|gabaritos|caderno|questoes|oficial|definitivo|preliminar|objetiva|versao|tipo)\b/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length > 1);
+  function pvPair(gab, provas) {
+    const gk = pvKey(gab.name); let best = null, score = 0;
+    for (const p of provas) {
+      const pk = pvKey(p.name); if (!pk.length || !gk.length) continue;
+      const inter = pk.filter(w => gk.includes(w)).length, sc = inter / Math.max(pk.length, gk.length);
+      if (sc > score) { score = sc; best = p; }
+    }
+    if (best && score >= 0.5) return best;
+    return provas.length === 1 ? provas[0] : null; // só uma prova na pasta: o gabarito é dela
+  }
+  // Aplica os gabaritos separados às questões das provas (o gabarito oficial vale mais que a resposta da IA)
+  function pvApplyGabs(bank) {
+    let n = 0;
+    for (const g of Object.values(bank.gab || {})) {
+      if (!g.for || !g.map) continue;
+      for (const it of bank.items) if (it.src === g.for) { const l = g.map[pvNum(it.numero)]; if (l && it.correta !== l) { it.correta = l; n++; } if (g.anuladas?.includes(pvNum(it.numero))) it.anulada = true; }
+    }
+    return n;
+  }
   const pvTemaText = tema => lib.docs.filter(d => plain(colLeaf(colOf(d))) === plain(matFolder(tema)) && d.text).map(d => d.text).join('\n\n').slice(0, 45000);
   function pvSplit(text, size = 28000) {
     const out = []; let i = 0;
@@ -6180,12 +6204,18 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
     if (pv.busy) return; pv.busy = true;
     const bank = pvBank(), temas = pvTemas();
     try {
-      const todo = pvDocs().filter(d => !bank.done[d.id]);
-      if (!todo.length) { say('Todas as provas já foram separadas por tema.'); return; }
+      bank.gab ||= {};
+      for (const d of pvDocs()) if (d.pending && /gabarito/i.test(d.name)) await prepareDoc(d);
+      const gabs = pvDocs().filter(pvIsGab), provas = pvDocs().filter(d => !pvIsGab(d));
+      // um gabarito lido antes como se fosse prova: tira as questões falsas dele
+      for (const g of gabs) if (bank.done[g.id] && !bank.gab[g.id]) { bank.items = bank.items.filter(x => x.src !== g.id); delete bank.done[g.id]; delete bank.meta[g.id]; }
+      const todo = provas.filter(d => !bank.done[d.id]);
+      const gabTodo = gabs.filter(g => !bank.gab[g.id]?.map || !bank.gab[g.id].for);
+      if (!todo.length && !gabTodo.length) { say('Todas as provas e gabaritos já foram lidos.'); return; }
       for (const [n, d] of todo.entries()) {
         if (d.pending && !(await prepareDoc(d))) { say(`Não consegui ler “${d.name}”.`, true); continue; }
         const parts = pvSplit(d.text || '');
-        let banca = '', ano = '', got = 0;
+        let banca = '', ano = '', cargo = '', got = 0;
         for (const [k, part] of parts.entries()) {
           const data = await ask(`${ILE_RULES}
 O MATERIAL é a parte ${k + 1} de ${parts.length} de uma PROVA DE CONCURSO ANTERIOR. Extraia TODAS as questões COMPLETAS desta parte (ignore uma questão cortada no começo ou no fim). NÃO invente nada.
@@ -6201,28 +6231,55 @@ MATERIAL:
 ${part}
 """`, `Separando as questões de “${d.name.slice(0, 40)}” (${n + 1}/${todo.length}, parte ${k + 1}/${parts.length})`, { expect: 9000 });
           if (!data) continue;
-          banca ||= data.banca || ''; ano ||= data.ano || '';
+          banca ||= data.banca || ''; ano ||= data.ano || ''; cargo ||= data.cargo || '';
           const gab = data.gabarito || {};
           for (const q of data.questoes || []) {
             if (!q?.enunciado || !Array.isArray(q.alternativas) || q.alternativas.length < 2) continue;
             const id = `${d.id}_${q.numero || bank.items.length}`;
             if (bank.items.some(x => x.id === id)) continue;
-            bank.items.push({ id, src: d.id, srcName: d.name, numero: String(q.numero || ''), enunciado: q.enunciado, alternativas: q.alternativas, correta: q.correta || gab[q.numero] || '', tema: temas.includes(q.tema) ? q.tema : 'Outro' });
+            bank.items.push({ id, src: d.id, srcName: d.name, numero: String(q.numero || ''), enunciado: q.enunciado, alternativas: q.alternativas, correta: q.correta || Object.entries(gab).find(([k]) => pvNum(k) === pvNum(q.numero))?.[1] || '', tema: temas.includes(q.tema) ? q.tema : 'Outro' });
             got++;
           }
           // gabarito no fim da prova: completa as questões que ficaram sem resposta
-          for (const it of bank.items) if (it.src === d.id && !it.correta && gab[it.numero]) it.correta = gab[it.numero];
+          for (const it of bank.items) { if (it.src !== d.id || it.correta) continue; const l = Object.entries(gab).find(([k]) => pvNum(k) === pvNum(it.numero))?.[1]; if (l) it.correta = l; }
         }
-        bank.done[d.id] = true; bank.meta[d.id] = { banca, ano, n: got };
+        bank.done[d.id] = true; bank.meta[d.id] = { banca, ano, cargo, n: got };
         pvSave(bank);
         say(`✓ “${d.name}”: ${got} questões separadas por tema.`);
       }
+      // gabaritos em arquivo separado: lê a tabela e liga à prova certa
+      for (const [n, g] of gabTodo.entries()) {
+        const prova = pvPair(g, provas);
+        let entry = bank.gab[g.id];
+        if (!entry?.map) {
+          const cargo = prova ? (bank.meta[prova.id]?.cargo || prova.name) : '';
+          const data = await ask(`O MATERIAL é o GABARITO OFICIAL de uma prova de concurso${cargo ? ` (prova: "${cargo}")` : ''}. Leia a tabela de respostas.
+- Se houver gabaritos de vários cargos ou versões, use o do cargo indicado; se não der para saber, use a "Versão 1" ou o primeiro.
+- "map": número da questão → letra (A–E; C/E para Certo/Errado). Questão anulada: coloque o número em "anuladas" e não em "map".
+- NÃO invente: só o que estiver escrito.
+Responda APENAS com JSON válido: {"cargo":"","map":{"1":"A"},"anuladas":["7"]}
+
+MATERIAL:
+"""
+${(g.text || '').slice(0, 30000)}
+"""`, `Lendo o gabarito “${g.name.slice(0, 40)}” (${n + 1}/${gabTodo.length})`, { expect: 2500 });
+          const map = {}; for (const [k, v] of Object.entries(data?.map || {})) { const l = String(v).trim().toUpperCase().slice(0, 1); if (/[A-E]/.test(l)) map[pvNum(k)] = l; }
+          if (!Object.keys(map).length) { say(`Não consegui ler a tabela de “${g.name}”.`, true); continue; }
+          entry = bank.gab[g.id] = { map, anuladas: (data.anuladas || []).map(pvNum), for: '', name: g.name };
+        }
+        entry.for = prova?.id || '';
+        bank.done[g.id] = true;
+        pvSave(bank);
+      }
+      const fixed = pvApplyGabs(bank); pvSave(bank);
+      const linked = Object.values(bank.gab).filter(x => x.for).length, loose = Object.values(bank.gab).filter(x => !x.for).length;
+      if (gabTodo.length) say(`✓ ${linked} ${linked === 1 ? 'gabarito ligado' : 'gabaritos ligados'} às provas (${fixed} respostas oficiais aplicadas)${loose ? `. ${loose} sem prova correspondente: confira se os nomes dos arquivos combinam` : ''}.`);
     } finally { pv.busy = false; }
   }
   // ▶ Treinar com questões REAIS do tema: o app aplica o I-L-E sem mudar o enunciado
   async function pvTrain(tema) {
     const bank = pvBank(), n = Number(ile.count.value) || 10;
-    const pick = shuffle(bank.items.filter(x => x.tema === tema)).slice(0, n);
+    const pick = shuffle(bank.items.filter(x => x.tema === tema && !x.anulada)).slice(0, n);
     if (!pick.length) return;
     const src = q => { const m = bank.meta[q.src] || {}; return [m.banca, m.ano].filter(Boolean).join(' • ') || q.srcName; };
     document.querySelector('section[aria-label="Revisão com o Método I-L-E"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -6261,7 +6318,9 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
   }
   function pvPanel() {
     const bank = pvBank(), temas = pvTemas(), docs = pvDocs();
-    const pending = docs.filter(d => !bank.done[d.id]).length;
+    const pending = docs.filter(d => !bank.done[d.id] || (pvIsGab(d) && !bank.gab?.[d.id]?.for)).length;
+    const outside = lib.docs.filter(d => !pvIn(d) && /\b(prova|gabarito)\b|vunesp|\bfcc\b|cebraspe|cespe|\bfgv\b/.test(plain(d.name)) && !/^Editais/.test(colOf(d)) && !/ › Edital$/.test(colOf(d)));
+    const nProvas = docs.filter(d => !pvIsGab(d)).length, nGabs = Object.values(bank.gab || {}).filter(x => x.for).length;
     const box = el('div', { class: 'block pv-panel' });
     const st = el('p', { class: 'hint', role: 'status' });
     const say = (m, e) => { st.textContent = m; st.classList.toggle('error', !!e); };
@@ -6275,15 +6334,22 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
     });
     const metas = Object.values(bank.meta);
     const resumo = bank.items.length
-      ? `${bank.items.length} questões reais de ${docs.length} ${docs.length === 1 ? 'prova' : 'provas'}${metas.some(m => m.banca) ? ` • ${[...new Set(metas.map(m => [m.banca, m.ano].filter(Boolean).join(' ')).filter(Boolean))].join(', ')}` : ''}`
+      ? `${bank.items.length} questões reais de ${nProvas} ${nProvas === 1 ? 'prova' : 'provas'} • gabarito oficial em ${bank.items.filter(x => x.correta).length}${nGabs ? ` (${nGabs} ${nGabs === 1 ? 'gabarito separado' : 'gabaritos separados'})` : ''}${metas.some(m => m.banca) ? ` • ${[...new Set(metas.map(m => [m.banca, m.ano].filter(Boolean).join(' ')).filter(Boolean))].join(', ')}` : ''}`
       : 'Nenhuma prova ainda.';
     box.append(
       el('h4', { text: '📝 Provas anteriores' }),
-      el('p', { class: 'hint', text: 'Suba provas anteriores em PDF (o PCI Concursos tem provas e gabaritos de graça; prefira a mesma banca e cargos parecidos). O app separa as questões por tema do edital: você treina com questões REAIS e pode gerar INÉDITAS no estilo da banca.' }),
+      el('p', { class: 'hint', text: 'Suba as provas anteriores e os gabaritos em PDF, mesmo em arquivos separados: o app liga cada gabarito à sua prova pelo nome do arquivo. Prefira a mesma banca e cargos parecidos. O app separa as questões por tema do edital: você treina com questões REAIS e pode gerar INÉDITAS no estilo da banca.' }),
       el('p', { class: 'pv-sum', text: resumo }),
       el('div', { class: 'q-actions' },
         el('button', { type: 'button', class: 'primary', text: '📄 Adicionar provas (PDF)', onclick: () => file.click() }),
-        pending ? el('button', { type: 'button', text: `🔎 Separar ${pending} ${pending === 1 ? 'prova' : 'provas'} por tema`, onclick: async () => { await pvExtract(say); $('edReview').replaceChildren(pvPanel()); } }) : null),
+        pending ? el('button', { type: 'button', text: `🔎 Ler ${pending} ${pending === 1 ? 'arquivo' : 'arquivos'} (provas e gabaritos)`, onclick: async () => { await pvExtract(say); $('edReview').replaceChildren(pvPanel()); } }) : null,
+        outside.length ? el('button', { type: 'button', text: `📥 Trazer ${outside.length} ${outside.length === 1 ? 'prova/gabarito' : 'provas/gabaritos'} de outras pastas`, title: outside.map(d => `${colOf(d) || 'Sem pasta'} › ${d.name}`).join('\n'), onclick: async () => {
+          const col = edCol('Provas anteriores');
+          for (const d of outside) { d.col = col; await libDb.put(d); }
+          libSaveMeta(true); libRender(true);
+          say(`${outside.length} ${outside.length === 1 ? 'arquivo trazido' : 'arquivos trazidos'} para “Provas anteriores”. Lendo…`);
+          await pvExtract(say); $('edReview').replaceChildren(pvPanel());
+        } }) : null),
       file, st);
     if (bank.items.length) {
       const rows = [...temas, 'Outro'].map(t => ({ t, n: bank.items.filter(x => x.tema === t).length })).filter(r => r.n || r.t !== 'Outro');
