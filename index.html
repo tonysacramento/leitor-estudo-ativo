@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.44</title>
+  <title>Leitor de Estudo Ativo • Versão 9.45</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -493,7 +493,10 @@
     .lib-row .lib-add { flex: 1; }
     .lib-row input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); }
     .lib-group { list-style: none; margin: 4px 0 0; }
-    .lib-ghead { display: flex; gap: 4px; align-items: stretch; }
+    .lib-ghead { display: flex; flex-wrap: wrap; gap: 4px; align-items: stretch; }
+    .lib-ghead .lib-gbtn { flex: 1 1 calc(100% - 44px); }
+    .lib-ghead .lib-gplay, .lib-ghead .lib-gdel { flex: 0 0 auto; padding: 4px 10px; min-height: 34px; }
+    .lib-ghead .lib-gbtn + .lib-gplay, .lib-ghead .lib-gbtn + .lib-gdel { margin-left: auto; }
     .lib-gbtn { flex: 1; text-align: left; padding: 9px 11px; background: var(--surface-2); }
     .lib-gbtn strong { display: block; overflow-wrap: anywhere; }
     .lib-gbtn .lib-meta { margin-top: 2px; }
@@ -625,7 +628,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.44</div>
+      <div class="eyebrow">Estudo com áudio • v9.45</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -5036,7 +5039,7 @@ ${t.text}
       // 🎓 Na pasta “Provas anteriores”: ler provas e gabaritos e aprender o estilo da banca direto daqui
       if (hooks.pvCol && col === hooks.pvCol()) {
         const info = hooks.pvInfo();
-        meta.textContent += hooks.pvBusy() ? ` • 🎓 ${hooks.pvLast() || 'aprendendo…'}` : info.items ? ` • 🎓 ${info.items} questões reais${info.gabs ? `, ${info.gabs} gabaritos` : ''}${info.pending ? ` • ${info.pending} a ler` : ''}` : (info.pending ? ` • 🎓 ${info.pending} a ler` : '');
+        meta.textContent += hooks.pvBusy() ? ` • 🎓 ${hooks.pvLast() || 'aprendendo…'}` : info.items ? ` • 🎓 ${info.items} questões reais${info.gabs ? `, ${info.gabs} ${info.gabs === 1 ? 'gabarito' : 'gabaritos'}` : ''}${info.pending ? ` • ${info.pending} a ler` : ''}` : (info.pending ? ` • 🎓 ${info.pending} a ler` : '');
         const learn = document.createElement('button'); learn.type = 'button'; learn.className = 'lib-gplay';
         learn.textContent = hooks.pvBusy() ? '⏳' : '🎓';
         learn.title = hooks.pvBusy() ? 'Aprendendo o estilo da banca…' : info.pending ? `Ler ${info.pending} ${info.pending === 1 ? 'arquivo' : 'arquivos'} (provas e gabaritos) e aprender o estilo da banca` : 'Abrir o treino com questões reais e inéditas no estilo da banca';
@@ -6186,22 +6189,27 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
   const pvIsGab = d => /gabarito/i.test(d.name) || (!!d.text && d.text.length < 12000 && /gabarito/i.test(d.text) && !looksLikeQuiz(d.text.replace(/gabarito/gi, '')));
   const pvNum = s => { const n = parseInt(String(s ?? '').replace(/\D+/g, ''), 10); return Number.isFinite(n) ? String(n) : String(s ?? ''); };
   const pvKey = name => plain(String(name).replace(/\.[a-z0-9]+$/i, '')).replace(/\b(prova|provas|gabarito|gabaritos|caderno|questoes|oficial|definitivo|preliminar|objetiva|versao|tipo)\b/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length > 1);
+  // Liga o gabarito à prova: nome igual (tirando "prova"/"gabarito") ou quase igual. Na dúvida, não liga.
   function pvPair(gab, provas) {
-    const gk = pvKey(gab.name); let best = null, score = 0;
+    const gk = pvKey(gab.name).join(' ');
+    const same = provas.find(p => pvKey(p.name).join(' ') === gk);
+    if (same) return same;
+    let best = null, score = 0, second = 0;
+    const gw = gk.split(' ');
     for (const p of provas) {
-      const pk = pvKey(p.name); if (!pk.length || !gk.length) continue;
-      const inter = pk.filter(w => gk.includes(w)).length, sc = inter / Math.max(pk.length, gk.length);
-      if (sc > score) { score = sc; best = p; }
+      const pw = pvKey(p.name); if (!pw.length || !gw.length) continue;
+      const inter = pw.filter(w => gw.includes(w)).length, sc = inter / Math.max(pw.length, gw.length);
+      if (sc > score) { second = score; score = sc; best = p; } else if (sc > second) second = sc;
     }
-    if (best && score >= 0.5) return best;
-    return provas.length === 1 ? provas[0] : null; // só uma prova na pasta: o gabarito é dela
+    if (best && score >= 0.85 && score - second >= 0.15) return best;
+    return provas.length === 1 && !gab.name.match(/gabarito/i) ? provas[0] : (provas.length === 1 && score >= 0.5 ? provas[0] : null);
   }
   // Aplica os gabaritos separados às questões das provas (o gabarito oficial vale mais que a resposta da IA)
   function pvApplyGabs(bank) {
     let n = 0;
     for (const g of Object.values(bank.gab || {})) {
       if (!g.for || !g.map) continue;
-      for (const it of bank.items) if (it.src === g.for) { const l = g.map[pvNum(it.numero)]; if (l && it.correta !== l) { it.correta = l; n++; } if (g.anuladas?.includes(pvNum(it.numero))) it.anulada = true; }
+      for (const it of bank.items) if (it.src === g.for) { const l = g.map[pvNum(it.numero)]; if (l && it.correta !== l) { it.correta = l; n++; } if (l) it.gabFrom = g.id; if (g.anuladas?.includes(pvNum(it.numero))) { it.anulada = true; it.gabFrom = g.id; } }
     }
     return n;
   }
@@ -6248,7 +6256,7 @@ ${part}
             if (!q?.enunciado || !Array.isArray(q.alternativas) || q.alternativas.length < 2) continue;
             const id = `${d.id}_${q.numero || bank.items.length}`;
             if (bank.items.some(x => x.id === id)) continue;
-            bank.items.push({ id, src: d.id, srcName: d.name, numero: String(q.numero || ''), enunciado: q.enunciado, alternativas: q.alternativas, correta: q.correta || Object.entries(gab).find(([k]) => pvNum(k) === pvNum(q.numero))?.[1] || '', tema: temas.includes(q.tema) ? q.tema : 'Outro' });
+            bank.items.push({ id, src: d.id, srcName: d.name, numero: String(q.numero || ''), enunciado: q.enunciado, alternativas: q.alternativas, correta: q.correta || Object.entries(gab).find(([k]) => pvNum(k) === pvNum(q.numero))?.[1] || '', corretaProva: q.correta || Object.entries(gab).find(([k]) => pvNum(k) === pvNum(q.numero))?.[1] || '', tema: temas.includes(q.tema) ? q.tema : 'Outro' });
             got++;
           }
           // gabarito no fim da prova: completa as questões que ficaram sem resposta
@@ -6278,11 +6286,19 @@ ${(g.text || '').slice(0, 30000)}
 """`, `Lendo o gabarito “${g.name.slice(0, 40)}” (${n + 1}/${gabTodo.length})`, { expect: 2500 });
           const map = {}; for (const [k, v] of Object.entries(data?.map || {})) { const l = String(v).trim().toUpperCase().slice(0, 1); if (/[A-E]/.test(l)) map[pvNum(k)] = l; }
           if (!Object.keys(map).length) { say(`Não consegui ler a tabela de “${g.name}”.`, true); continue; }
-          entry = bank.gab[g.id] = { map, anuladas: (data.anuladas || []).map(pvNum), for: '', name: g.name };
+          entry = bank.gab[g.id] = { id: g.id, map, anuladas: (data.anuladas || []).map(pvNum), for: '', name: g.name };
         }
         entry.for = prova?.id || '';
         bank.done[g.id] = true;
         pvSave(bank);
+      }
+      // confere de novo a ligação de TODOS os gabaritos (corrige uma ligação errada de versões anteriores)
+      const oldFor = new Set(Object.values(bank.gab).map(e => e.for).filter(Boolean));
+      for (const g of gabs) { const e = bank.gab[g.id]; if (!e?.map) continue; e.id = g.id; e.name = g.name; e.for = pvPair(g, provas)?.id || ''; }
+      const nowFor = new Set(Object.values(bank.gab).map(e => e.for).filter(Boolean));
+      for (const it of bank.items) {
+        const lost = it.gabFrom ? bank.gab[it.gabFrom]?.for !== it.src : (oldFor.has(it.src) && !nowFor.has(it.src));
+        if (lost) { it.correta = it.corretaProva || ''; it.anulada = false; delete it.gabFrom; }
       }
       const fixed = pvApplyGabs(bank); pvSave(bank);
       const linked = Object.values(bank.gab).filter(x => x.for).length, loose = Object.values(bank.gab).filter(x => !x.for).length;
