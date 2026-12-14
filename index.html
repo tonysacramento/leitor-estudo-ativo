@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.47</title>
+  <title>Leitor de Estudo Ativo • Versão 9.48</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -631,7 +631,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.47</div>
+      <div class="eyebrow">Estudo com áudio • v9.48</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -6184,6 +6184,10 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
   const pv = { busy: false };
   const pvBank = () => { try { const b = JSON.parse(loadSetting('provas-bank', '{}')) || {}; b.items ||= []; b.done ||= {}; b.meta ||= {}; return b; } catch (_) { return { items: [], done: {}, meta: {} }; } };
   const pvSave = b => saveSetting('provas-bank', JSON.stringify(b));
+  const BANCAS = { vunesp: 'Vunesp', fcc: 'FCC', cebraspe: 'Cebraspe', cespe: 'Cebraspe', fgv: 'FGV', cesgranrio: 'Cesgranrio', quadrix: 'Quadrix', ibfc: 'IBFC', idecan: 'Idecan', aocp: 'AOCP', fundatec: 'Fundatec', consulplan: 'Consulplan', iades: 'IADES', ibade: 'IBADE', fumarc: 'Fumarc', selecon: 'Selecon', cetro: 'Cetro', esaf: 'ESAF', nce: 'NCE' };
+  // a banca do nome do arquivo (“vunesp-2025-…”) vale mais que a que a IA leu (que às vezes confunde com o órgão)
+  const pvBancaOf = (name, ai) => { const w = plain(name).split(/[^a-z0-9]+/).find(x => BANCAS[x]); return w ? BANCAS[w] : (ai || ''); };
+  const pvBancaMeta = (bank, id) => { const m = bank.meta[id] || {}, d = lib.docs.find(x => x.id === id); return d ? pvBancaOf(d.name, m.banca) : (m.banca || ''); };
   const pvTemas = () => [...new Set((ed.data.detail?.materias || []).map(m => m.nome).filter(Boolean))];
   const pvCol = () => `${edBaseCol()} › Provas anteriores`;
   const pvIn = d => { const c = colOf(d), b = pvCol(); return c === b || c.startsWith(b + ' › '); };
@@ -6335,7 +6339,7 @@ ${(g.text || '').slice(0, 30000)}
     const bank = pvBank(), n = Number(ile.count.value) || 10;
     const pick = shuffle(bank.items.filter(x => x.tema === tema && !x.anulada)).slice(0, n);
     if (!pick.length) return;
-    const src = q => { const m = bank.meta[q.src] || {}; return [m.banca, m.ano].filter(Boolean).join(' • ') || q.srcName; };
+    const src = q => { const m = bank.meta[q.src] || {}; return [pvBancaMeta(bank, q.src), m.ano].filter(Boolean).join(' • ') || q.srcName; };
     document.querySelector('section[aria-label="Revisão com o Método I-L-E"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const material = pvTemaText(tema);
     const data = await ask(`${ILE_RULES}
@@ -6360,7 +6364,7 @@ ${material ? `\nMATERIAL DE ESTUDO:\n"""\n${material}\n"""` : ''}`, `Preparando 
     const bank = pvBank();
     const models = shuffle(bank.items.filter(x => x.tema === tema)).slice(0, 4);
     const all = models.length >= 2 ? models : [...models, ...shuffle(bank.items.filter(x => x.tema !== tema)).slice(0, 4 - models.length)];
-    const bancas = [...new Set(Object.values(bank.meta).map(m => m.banca).filter(Boolean))];
+    const bancas = [...new Set(Object.keys(bank.meta).map(id => pvBancaMeta(bank, id)).filter(Boolean))];
     const detail = (ed.data.detail?.materias || []).find(m => m.nome === tema);
     const material = pvTemaText(tema) || (detail ? `TÓPICOS DO EDITAL — ${tema}:\n${detail.topicos.map(t => '- ' + t).join('\n')}\n\n(Sem material de estudo desta matéria no app: crie as questões a partir do conteúdo técnico correto destes tópicos do edital, sem inventar normas nem números. Em "localizar", cite o tópico do edital e explique a base técnica.)\n\nQUESTÕES REAIS DESTE TEMA (só referência de assunto):\n${models.map(q => q.enunciado).join('\n')}` : '');
     if (!material) { ileStatus('Ainda não há material deste tema. Gere o material do dia dele ou adicione arquivos na pasta da matéria.', true); return; }
@@ -6399,6 +6403,36 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
       return el('li', {}, el('b', { text: `${icon} ${short(d.name)}` }), el('span', { class: 'hint', text: ` — ${txt}` }));
     });
     return rows.length ? el('details', { class: 'pv-files' }, el('summary', { text: `📂 Situação dos ${docs.length} arquivos` }), el('ul', {}, ...rows)) : null;
+  }
+  // Reclassifica as questões que caíram em “Outro”: a IA olha de novo, em lotes, só com as matérias do edital
+  async function pvReclassify(say) {
+    if (pv.busy) return; pv.busy = true;
+    try {
+      const bank = pvBank(), temas = pvTemas();
+      const outro = bank.items.filter(x => x.tema === 'Outro' && !x.reclass);
+      if (!outro.length) { say('Nenhuma questão em “Outro” para reclassificar.'); return; }
+      const lotes = []; for (let i = 0; i < outro.length; i += 20) lotes.push(outro.slice(i, i + 20));
+      pvProg.start(lotes.length);
+      let moved = 0;
+      for (const [k, lote] of lotes.entries()) {
+        pvProg.step(`reclassificando ${k + 1}/${lotes.length}`);
+        const data = await ask(`Classifique cada QUESTÃO de concurso numa matéria do EDITAL. Leia o assunto de verdade (o que a questão cobra), não palavras soltas.
+MATÉRIAS DO EDITAL: ${JSON.stringify(temas)}
+- Use EXATAMENTE um nome da lista. Só responda "Outro" se a questão claramente não é de nenhuma delas (ex.: língua inglesa, direito penal, contabilidade, legislação de outro órgão).
+- Texto em português, interpretação, gramática → a matéria de Língua Portuguesa da lista; lógica, porcentagem, sequências → a de raciocínio lógico/matemática; ética, conduta, integridade → a de ética; LGPD, segurança → a de segurança; e assim por diante.
+Responda APENAS com JSON válido: {"r":{"<id>":"<matéria ou Outro>"}}
+
+QUESTÕES:
+${lote.map(q => `[${q.id}] ${String(q.enunciado || '').replace(/\s+/g, ' ').slice(0, 500)} | ${(q.alternativas || []).map(a => `${a.letra}) ${String(a.texto || '').slice(0, 80)}`).join(' ')}`).join('\n')}`, `Reclassificando “Outro” (${k + 1}/${lotes.length})`, { expect: 1500 });
+        pvProg.done();
+        if (!data?.r) continue;
+        for (const q of lote) { const t = data.r[q.id]; q.reclass = true; if (t && t !== 'Outro' && temas.includes(t)) { q.tema = t; moved++; } }
+        pvSave(bank);
+      }
+      const left = bank.items.filter(x => x.tema === 'Outro').length;
+      const msg = `✓ ${moved} ${moved === 1 ? 'questão voltou' : 'questões voltaram'} para matérias do edital. Ficaram ${left} em “Outro” (assuntos fora do seu edital).`;
+      say(msg); status(msg); return msg;
+    } finally { pv.busy = false; pvProg.stop(); }
   }
   hooks.pvCol = pvCol;
   hooks.pvBusy = () => pv.busy;
@@ -6444,7 +6478,7 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
     });
     const metas = Object.values(bank.meta);
     const resumo = bank.items.length
-      ? `${bank.items.length} questões reais de ${nProvas} ${nProvas === 1 ? 'prova' : 'provas'} • gabarito oficial em ${bank.items.filter(x => x.correta).length}${nGabs ? ` (${nGabs} ${nGabs === 1 ? 'gabarito separado' : 'gabaritos separados'})` : ''}${metas.some(m => m.banca) ? ` • ${[...new Set(metas.map(m => [m.banca, m.ano].filter(Boolean).join(' ')).filter(Boolean))].join(', ')}` : ''}`
+      ? `${bank.items.length} questões reais de ${nProvas} ${nProvas === 1 ? 'prova' : 'provas'} • gabarito oficial em ${bank.items.filter(x => x.correta).length}${nGabs ? ` (${nGabs} ${nGabs === 1 ? 'gabarito separado' : 'gabaritos separados'})` : ''}${(() => { const bs = Object.entries(bank.meta).filter(([id]) => docs.some(d => d.id === id)).map(([id, m]) => [pvBancaMeta(bank, id), m.ano]); const bn = [...new Set(bs.map(b => b[0]).filter(Boolean))], an = [...new Set(bs.map(b => b[1]).filter(Boolean))].sort().reverse(); return bn.length || an.length ? ` • ${[bn.join(', '), an.join(', ')].filter(Boolean).join(' ')}` : ''; })()}`
       : 'Nenhuma prova ainda.';
     box.append(
       el('h4', { text: '📝 Provas anteriores' }),
@@ -6468,7 +6502,8 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
         el('div', { class: 'pv-name' }, el('strong', { text: r.t }), el('span', { class: 'hint', text: r.n ? `${r.n} ${r.n === 1 ? 'questão real' : 'questões reais'}` : 'sem questões reais' })),
         el('div', { class: 'pv-btns' },
           Object.assign(el('button', { type: 'button', class: 'primary', text: '▶ Reais', title: 'Treinar com questões reais de provas anteriores', onclick: () => pvTrain(r.t) }), { disabled: !r.n }),
-          r.t !== 'Outro' ? el('button', { type: 'button', text: '✨ Inéditas', title: 'Questões novas no estilo da banca', onclick: () => pvNew(r.t) }) : null)))));
+          r.t !== 'Outro' ? el('button', { type: 'button', text: '✨ Inéditas', title: 'Questões novas no estilo da banca', onclick: () => pvNew(r.t) })
+            : bank.items.some(x => x.tema === 'Outro' && !x.reclass) ? el('button', { type: 'button', text: '🔁 Reclassificar', title: 'A IA confere de novo e move para as matérias do edital as questões que caíram em “Outro”', onclick: async () => { const m = await pvReclassify(say); const np = pvPanel(); $('edReview').replaceChildren(np); const st2 = np.querySelector('[role=status]'); if (m && st2) st2.textContent = m; } }) : null)))));
     }
     return box;
   }
