@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.46</title>
+  <title>Leitor de Estudo Ativo • Versão 9.47</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -334,6 +334,7 @@
     .lib-gplay { min-width: 38px; padding: 6px 8px; font-size: 1rem; }
     .pv-prog { font-weight: 600; margin: 6px 0 0; }
     .pv-prog:empty { display: none; }
+    .pv-files { margin: 6px 0 10px; } .pv-files ul { margin: 6px 0 0; padding-left: 4px; list-style: none; } .pv-files li { margin: 6px 0; line-height: 1.35; overflow-wrap: anywhere; }
     .pv-sum { font-weight: 650; margin: 4px 0; }
     .pv-list { display: grid; gap: 6px; margin-top: 8px; }
     .pv-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 6px; flex-wrap: wrap; }
@@ -630,7 +631,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.46</div>
+      <div class="eyebrow">Estudo com áudio • v9.47</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -6204,7 +6205,8 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
       if (sc > score) { second = score; score = sc; best = p; } else if (sc > second) second = sc;
     }
     if (best && score >= 0.85 && score - second >= 0.15) return best;
-    return provas.length === 1 && !gab.name.match(/gabarito/i) ? provas[0] : (provas.length === 1 && score >= 0.5 ? provas[0] : null);
+    // nome genérico (“Gabarito.pdf”, “gabarito (1).pdf”) com uma prova só na pasta: é dela
+    return provas.length === 1 && gw.filter(w => w && !/^\d+$/.test(w)).length === 0 ? provas[0] : null;
   }
   // Aplica os gabaritos separados às questões das provas (o gabarito oficial vale mais que a resposta da IA)
   function pvApplyGabs(bank) {
@@ -6240,7 +6242,7 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
       // um gabarito lido antes como se fosse prova: tira as questões falsas dele
       for (const g of gabs) if (bank.done[g.id] && !bank.gab[g.id]) { bank.items = bank.items.filter(x => x.src !== g.id); delete bank.done[g.id]; delete bank.meta[g.id]; }
       const todo = provas.filter(d => !bank.done[d.id]);
-      const gabTodo = gabs.filter(g => !bank.gab[g.id]?.map || !bank.gab[g.id].for);
+      const gabTodo = gabs.filter(g => !bank.gab[g.id]?.map || (!bank.gab[g.id].for && pvPair(g, provas)));
       if (!todo.length && !gabTodo.length) { say('Todas as provas e gabaritos já foram lidos.'); return; }
       // % de conclusão: cada parte de prova e cada gabarito é uma etapa; dentro da etapa o número anda devagar até ela terminar
       bank.parts ||= {};
@@ -6369,13 +6371,42 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
     await generateQuestions({ text: material, label: `${tema} (estilo da banca)`, styleNote });
   }
   // 🎓 da pasta: lê o que falta e mostra o andamento na própria pasta (e na barra de status)
+  function pvPendingDocs(bank, docs) {
+    const provas = docs.filter(d => !pvIsGab(d));
+    return docs.filter(d => {
+      if (!pvIsGab(d)) return !bank.done[d.id];
+      const g = bank.gab?.[d.id];
+      return !g?.map || (!g.for && !!pvPair(d, provas));
+    });
+  }
+  // Situação de cada arquivo da pasta, para saber o que foi lido e o que falta
+  function pvStatusList(bank, docs) {
+    const provas = docs.filter(d => !pvIsGab(d));
+    const short = n => n.replace(/\.(pdf|txt)$/i, '').replace(/^(vunesp|fcc|cebraspe|fgv)-(\d{4})-/i, '$1 $2 • ').replace(/-/g, ' ').slice(0, 70);
+    const rows = docs.slice().sort((a, b) => pvIsGab(a) - pvIsGab(b) || a.name.localeCompare(b.name)).map(d => {
+      let icon, txt;
+      if (pvIsGab(d)) {
+        const g = bank.gab?.[d.id], p = g?.for && provas.find(x => x.id === g.for);
+        if (!g?.map) { icon = '⏳'; txt = 'gabarito ainda não lido'; }
+        else if (p) { icon = '🔑'; txt = `gabarito ligado à prova “${short(p.name)}”`; }
+        else { icon = '⚪'; txt = 'gabarito sem a prova correspondente: baixe a prova com o mesmo nome (trocando “gabarito” por “prova”)'; }
+      } else {
+        const n = bank.items.filter(x => x.src === d.id).length, off = bank.items.filter(x => x.src === d.id && x.gabFrom).length;
+        if (bank.done[d.id]) { icon = '✓'; txt = `${n} questões${off ? ` • gabarito oficial em ${off}` : ' • sem gabarito oficial (a IA resolve)'}`; }
+        else if (n) { icon = '⚠'; txt = `${n} questões até agora; falta uma parte: toque em 🎓 ou 🔎 para completar`; }
+        else { icon = '⏳'; txt = 'ainda não lida'; }
+      }
+      return el('li', {}, el('b', { text: `${icon} ${short(d.name)}` }), el('span', { class: 'hint', text: ` — ${txt}` }));
+    });
+    return rows.length ? el('details', { class: 'pv-files' }, el('summary', { text: `📂 Situação dos ${docs.length} arquivos` }), el('ul', {}, ...rows)) : null;
+  }
   hooks.pvCol = pvCol;
   hooks.pvBusy = () => pv.busy;
   hooks.pvLast = () => pv.pct != null ? `${pv.pct}% • ${pv.step || 'lendo…'}` : (pv.last || '');
   hooks.pvInfo = () => {
     const bank = pvBank(), docs = pvDocs();
     return { items: bank.items.length, gabs: Object.values(bank.gab || {}).filter(x => x.for).length,
-      pending: docs.filter(d => !bank.done[d.id] || (pvIsGab(d) && !bank.gab?.[d.id]?.for)).length };
+      pending: pvPendingDocs(bank, docs).length };
   };
   hooks.pvLearn = async () => {
     const info = hooks.pvInfo();
@@ -6396,7 +6427,7 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
   }
   function pvPanel() {
     const bank = pvBank(), temas = pvTemas(), docs = pvDocs();
-    const pending = docs.filter(d => !bank.done[d.id] || (pvIsGab(d) && !bank.gab?.[d.id]?.for)).length;
+    const pending = pvPendingDocs(bank, docs).length;
     const outside = lib.docs.filter(d => !pvIn(d) && /\b(prova|gabarito)\b|vunesp|\bfcc\b|cebraspe|cespe|\bfgv\b/.test(plain(d.name)) && !/^Editais/.test(colOf(d)) && !/ › Edital$/.test(colOf(d)));
     const nProvas = docs.filter(d => !pvIsGab(d)).length, nGabs = Object.values(bank.gab || {}).filter(x => x.for).length;
     const box = el('div', { class: 'block pv-panel' });
@@ -6419,6 +6450,7 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
       el('h4', { text: '📝 Provas anteriores' }),
       el('p', { class: 'hint', text: 'Suba as provas anteriores e os gabaritos em PDF, mesmo em arquivos separados: o app liga cada gabarito à sua prova pelo nome do arquivo. Prefira a mesma banca e cargos parecidos. O app separa as questões por tema do edital: você treina com questões REAIS e pode gerar INÉDITAS no estilo da banca.' }),
       el('p', { class: 'pv-sum', text: resumo }),
+      pvStatusList(bank, docs),
       el('div', { class: 'q-actions' },
         el('button', { type: 'button', class: 'primary', text: '📄 Adicionar provas (PDF)', onclick: () => file.click() }),
         pending ? el('button', { type: 'button', text: `🔎 Ler ${pending} ${pending === 1 ? 'arquivo' : 'arquivos'} (provas e gabaritos)`, onclick: async () => { await pvExtract(say); $('edReview').replaceChildren(pvPanel()); } }) : null,
