@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.45</title>
+  <title>Leitor de Estudo Ativo • Versão 9.46</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -332,6 +332,8 @@
     .acct-box { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
     .acct-box[hidden] { display: none; }
     .lib-gplay { min-width: 38px; padding: 6px 8px; font-size: 1rem; }
+    .pv-prog { font-weight: 600; margin: 6px 0 0; }
+    .pv-prog:empty { display: none; }
     .pv-sum { font-weight: 650; margin: 4px 0; }
     .pv-list { display: grid; gap: 6px; margin-top: 8px; }
     .pv-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 6px; flex-wrap: wrap; }
@@ -628,7 +630,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.45</div>
+      <div class="eyebrow">Estudo com áudio • v9.46</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -6219,6 +6221,15 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
     while (i < text.length) { let j = Math.min(text.length, i + size); if (j < text.length) { const k = text.lastIndexOf('\n', j); if (k > i + size * 0.6) j = k; } out.push(text.slice(i, j)); i = j; }
     return out;
   }
+  const pvProg = {
+    total: 1, n: 0, t0: 0, label: '', timer: 0,
+    pct() { const frac = this.t0 ? Math.min(0.9, (Date.now() - this.t0) / 75000) : 0; return Math.min(99, Math.floor((this.n + frac) / this.total * 100)); },
+    show() { pv.pct = this.pct(); pv.step = this.label; libRender(true); const p = document.querySelector('.pv-prog'); if (p) p.textContent = `🎓 ${pv.pct}% • ${this.label}`; },
+    start(total, label = '') { this.total = Math.max(1, total); this.n = 0; this.t0 = 0; this.label = label; clearInterval(this.timer); this.timer = setInterval(() => this.show(), 4000); this.show(); },
+    step(label) { this.label = label; this.t0 = Date.now(); this.show(); },
+    done() { this.n++; this.t0 = 0; this.show(); },
+    stop() { clearInterval(this.timer); this.timer = 0; pv.pct = null; pv.step = ''; setTimeout(() => libRender(true)); }
+  };
   async function pvExtract(say) {
     if (pv.busy) return; pv.busy = true;
     const bank = pvBank(), temas = pvTemas();
@@ -6231,11 +6242,19 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
       const todo = provas.filter(d => !bank.done[d.id]);
       const gabTodo = gabs.filter(g => !bank.gab[g.id]?.map || !bank.gab[g.id].for);
       if (!todo.length && !gabTodo.length) { say('Todas as provas e gabaritos já foram lidos.'); return; }
+      // % de conclusão: cada parte de prova e cada gabarito é uma etapa; dentro da etapa o número anda devagar até ela terminar
+      bank.parts ||= {};
+      pvProg.start(1, 'abrindo os PDFs…');
+      for (const d of todo) if (d.pending) await prepareDoc(d);
+      const total = todo.reduce((t, d) => t + pvSplit(d.text || '').filter((_, k) => !bank.parts[d.id]?.includes(k)).length, 0) + gabTodo.filter(g => !bank.gab[g.id]?.map).length;
+      pvProg.start(total || 1);
       for (const [n, d] of todo.entries()) {
-        if (d.pending && !(await prepareDoc(d))) { say(`Não consegui ler “${d.name}”.`, true); continue; }
+        if (d.pending || !d.text) { say(`Não consegui ler “${d.name}”.`, true); continue; }
         const parts = pvSplit(d.text || '');
         let banca = '', ano = '', cargo = '', got = 0, failed = 0;
         for (const [k, part] of parts.entries()) {
+          if (bank.parts[d.id]?.includes(k)) continue; // parte já lida numa vez anterior
+          pvProg.step(`prova ${n + 1}/${todo.length} • parte ${k + 1}/${parts.length}`);
           const data = await ask(`${ILE_RULES}
 O MATERIAL é a parte ${k + 1} de ${parts.length} de uma PROVA DE CONCURSO ANTERIOR. Extraia TODAS as questões COMPLETAS desta parte (ignore uma questão cortada no começo ou no fim). NÃO invente nada.
 - Copie enunciado e alternativas fielmente (só corrija quebras de linha e hifenização). Certo/Errado: alternativas [{"letra":"C","texto":"Certo"},{"letra":"E","texto":"Errado"}].
@@ -6249,7 +6268,9 @@ MATERIAL:
 """
 ${part}
 """`, `Separando as questões de “${d.name.slice(0, 40)}” (${n + 1}/${todo.length}, parte ${k + 1}/${parts.length})`, { expect: 9000 });
+          pvProg.done();
           if (!data) { failed++; continue; }
+          (bank.parts[d.id] ||= []).push(k);
           banca ||= data.banca || ''; ano ||= data.ano || ''; cargo ||= data.cargo || '';
           const gab = data.gabarito || {};
           for (const q of data.questoes || []) {
@@ -6274,6 +6295,7 @@ ${part}
         let entry = bank.gab[g.id];
         if (!entry?.map) {
           const cargo = prova ? (bank.meta[prova.id]?.cargo || prova.name) : '';
+          pvProg.step(`gabarito ${n + 1}/${gabTodo.length}`);
           const data = await ask(`O MATERIAL é o GABARITO OFICIAL de uma prova de concurso${cargo ? ` (prova: "${cargo}")` : ''}. Leia a tabela de respostas.
 - Se houver gabaritos de vários cargos ou versões, use o do cargo indicado; se não der para saber, use a "Versão 1" ou o primeiro.
 - "map": número da questão → letra (A–E; C/E para Certo/Errado). Questão anulada: coloque o número em "anuladas" e não em "map".
@@ -6284,6 +6306,7 @@ MATERIAL:
 """
 ${(g.text || '').slice(0, 30000)}
 """`, `Lendo o gabarito “${g.name.slice(0, 40)}” (${n + 1}/${gabTodo.length})`, { expect: 2500 });
+          pvProg.done();
           const map = {}; for (const [k, v] of Object.entries(data?.map || {})) { const l = String(v).trim().toUpperCase().slice(0, 1); if (/[A-E]/.test(l)) map[pvNum(k)] = l; }
           if (!Object.keys(map).length) { say(`Não consegui ler a tabela de “${g.name}”.`, true); continue; }
           entry = bank.gab[g.id] = { id: g.id, map, anuladas: (data.anuladas || []).map(pvNum), for: '', name: g.name };
@@ -6303,7 +6326,7 @@ ${(g.text || '').slice(0, 30000)}
       const fixed = pvApplyGabs(bank); pvSave(bank);
       const linked = Object.values(bank.gab).filter(x => x.for).length, loose = Object.values(bank.gab).filter(x => !x.for).length;
       if (gabTodo.length) say(`✓ ${linked} ${linked === 1 ? 'gabarito ligado' : 'gabaritos ligados'} às provas (${fixed} respostas oficiais aplicadas)${loose ? `. ${loose} sem prova correspondente: confira se os nomes dos arquivos combinam` : ''}.`);
-    } finally { pv.busy = false; }
+    } finally { pv.busy = false; pvProg.stop(); }
   }
   // ▶ Treinar com questões REAIS do tema: o app aplica o I-L-E sem mudar o enunciado
   async function pvTrain(tema) {
@@ -6348,7 +6371,7 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
   // 🎓 da pasta: lê o que falta e mostra o andamento na própria pasta (e na barra de status)
   hooks.pvCol = pvCol;
   hooks.pvBusy = () => pv.busy;
-  hooks.pvLast = () => pv.last || '';
+  hooks.pvLast = () => pv.pct != null ? `${pv.pct}% • ${pv.step || 'lendo…'}` : (pv.last || '');
   hooks.pvInfo = () => {
     const bank = pvBank(), docs = pvDocs();
     return { items: bank.items.length, gabs: Object.values(bank.gab || {}).filter(x => x.for).length,
@@ -6378,6 +6401,7 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
     const nProvas = docs.filter(d => !pvIsGab(d)).length, nGabs = Object.values(bank.gab || {}).filter(x => x.for).length;
     const box = el('div', { class: 'block pv-panel' });
     const st = el('p', { class: 'hint', role: 'status' });
+    const prog = el('p', { class: 'pv-prog', role: 'progressbar', text: pv.busy && pv.pct != null ? `🎓 ${pv.pct}% • ${pv.step}` : '' });
     const say = (m, e) => { st.textContent = m; st.classList.toggle('error', !!e); };
     const file = Object.assign(el('input', { type: 'file', class: 'file-input-hidden', multiple: true, accept: '.pdf,.txt,application/pdf,text/plain' }), {});
     file.addEventListener('change', async () => {
@@ -6405,7 +6429,7 @@ ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.le
           say(`${outside.length} ${outside.length === 1 ? 'arquivo trazido' : 'arquivos trazidos'} para “Provas anteriores”. Lendo…`);
           await pvExtract(say); $('edReview').replaceChildren(pvPanel());
         } }) : null),
-      file, st);
+      file, prog, st);
     if (bank.items.length) {
       const rows = [...temas, 'Outro'].map(t => ({ t, n: bank.items.filter(x => x.tema === t).length })).filter(r => r.n || r.t !== 'Outro');
       box.append(el('div', { class: 'pv-list' }, ...rows.map(r => el('div', { class: 'pv-row' },
