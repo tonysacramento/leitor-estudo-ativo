@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.43</title>
+  <title>Leitor de Estudo Ativo • Versão 9.44</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -625,7 +625,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.43</div>
+      <div class="eyebrow">Estudo com áudio • v9.44</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -5033,6 +5033,17 @@ ${t.text}
       q.textContent = '❓'; q.title = `Gerar questões I-L-E do conteúdo da pasta “${colLeaf(col)}”`; q.setAttribute('aria-label', q.title);
       q.addEventListener('click', e => { e.stopPropagation(); libQuestionsCol(col); });
       head.append(play, q);
+      // 🎓 Na pasta “Provas anteriores”: ler provas e gabaritos e aprender o estilo da banca direto daqui
+      if (hooks.pvCol && col === hooks.pvCol()) {
+        const info = hooks.pvInfo();
+        meta.textContent += hooks.pvBusy() ? ` • 🎓 ${hooks.pvLast() || 'aprendendo…'}` : info.items ? ` • 🎓 ${info.items} questões reais${info.gabs ? `, ${info.gabs} gabaritos` : ''}${info.pending ? ` • ${info.pending} a ler` : ''}` : (info.pending ? ` • 🎓 ${info.pending} a ler` : '');
+        const learn = document.createElement('button'); learn.type = 'button'; learn.className = 'lib-gplay';
+        learn.textContent = hooks.pvBusy() ? '⏳' : '🎓';
+        learn.title = hooks.pvBusy() ? 'Aprendendo o estilo da banca…' : info.pending ? `Ler ${info.pending} ${info.pending === 1 ? 'arquivo' : 'arquivos'} (provas e gabaritos) e aprender o estilo da banca` : 'Abrir o treino com questões reais e inéditas no estilo da banca';
+        learn.setAttribute('aria-label', learn.title);
+        learn.addEventListener('click', e => { e.stopPropagation(); if (!hooks.pvBusy()) hooks.pvLearn(); });
+        head.append(learn);
+      }
     }
     const del = document.createElement('button'); del.type = 'button'; del.className = 'lib-gdel'; del.textContent = '✕';
     del.textContent = '🗑'; del.title = `Apagar a pasta “${col}” e todos os arquivos dela`; del.setAttribute('aria-label', del.title);
@@ -6215,7 +6226,7 @@ ${refText ? `\nMATERIAL DE REFERÊNCIA:\n"""\n${refText}\n"""` : ''}`, `Preparan
       for (const [n, d] of todo.entries()) {
         if (d.pending && !(await prepareDoc(d))) { say(`Não consegui ler “${d.name}”.`, true); continue; }
         const parts = pvSplit(d.text || '');
-        let banca = '', ano = '', cargo = '', got = 0;
+        let banca = '', ano = '', cargo = '', got = 0, failed = 0;
         for (const [k, part] of parts.entries()) {
           const data = await ask(`${ILE_RULES}
 O MATERIAL é a parte ${k + 1} de ${parts.length} de uma PROVA DE CONCURSO ANTERIOR. Extraia TODAS as questões COMPLETAS desta parte (ignore uma questão cortada no começo ou no fim). NÃO invente nada.
@@ -6230,7 +6241,7 @@ MATERIAL:
 """
 ${part}
 """`, `Separando as questões de “${d.name.slice(0, 40)}” (${n + 1}/${todo.length}, parte ${k + 1}/${parts.length})`, { expect: 9000 });
-          if (!data) continue;
+          if (!data) { failed++; continue; }
           banca ||= data.banca || ''; ano ||= data.ano || ''; cargo ||= data.cargo || '';
           const gab = data.gabarito || {};
           for (const q of data.questoes || []) {
@@ -6243,9 +6254,11 @@ ${part}
           // gabarito no fim da prova: completa as questões que ficaram sem resposta
           for (const it of bank.items) { if (it.src !== d.id || it.correta) continue; const l = Object.entries(gab).find(([k]) => pvNum(k) === pvNum(it.numero))?.[1]; if (l) it.correta = l; }
         }
-        bank.done[d.id] = true; bank.meta[d.id] = { banca, ano, cargo, n: got };
+        const prev = bank.meta[d.id] || {};
+        bank.meta[d.id] = { banca: banca || prev.banca || '', ano: ano || prev.ano || '', cargo: cargo || prev.cargo || '', n: bank.items.filter(x => x.src === d.id).length };
+        if (!failed && bank.meta[d.id].n) bank.done[d.id] = true; // parte que falhou: fica pendente e é lida de novo no próximo 🎓
         pvSave(bank);
-        say(`✓ “${d.name}”: ${got} questões separadas por tema.`);
+        say(failed || !bank.meta[d.id].n ? `⚠ “${d.name}”: ${bank.meta[d.id].n} questões até agora; ${failed || 'alguma'} parte(s) não foram lidas. Toque em 🎓 de novo para completar.` : `✓ “${d.name}”: ${got} questões separadas por tema.`, !!failed);
       }
       // gabaritos em arquivo separado: lê a tabela e liga à prova certa
       for (const [n, g] of gabTodo.entries()) {
@@ -6315,6 +6328,32 @@ ${material ? `\nMATERIAL DE ESTUDO:\n"""\n${material}\n"""` : ''}`, `Preparando 
 EXEMPLOS REAIS:
 ${all.map((q, i) => `${i + 1}) ${q.enunciado}\n${q.alternativas.map(a => `${a.letra}) ${a.texto}`).join('\n')}`).join('\n\n')}`;
     await generateQuestions({ text: material, label: `${tema} (estilo da banca)`, styleNote });
+  }
+  // 🎓 da pasta: lê o que falta e mostra o andamento na própria pasta (e na barra de status)
+  hooks.pvCol = pvCol;
+  hooks.pvBusy = () => pv.busy;
+  hooks.pvLast = () => pv.last || '';
+  hooks.pvInfo = () => {
+    const bank = pvBank(), docs = pvDocs();
+    return { items: bank.items.length, gabs: Object.values(bank.gab || {}).filter(x => x.for).length,
+      pending: docs.filter(d => !bank.done[d.id] || (pvIsGab(d) && !bank.gab?.[d.id]?.for)).length };
+  };
+  hooks.pvLearn = async () => {
+    const info = hooks.pvInfo();
+    if (!info.pending) { pvOpen(); return; }
+    const say = (m, e) => { pv.last = m; status(m, e); libRender(true); };
+    pv.last = 'começando…'; libRender(true);
+    try { await pvExtract(say); } catch (e) { say(`Parou: ${e?.message || e}. Toque em 🎓 de novo para continuar de onde parou.`, true); }
+    pv.last = ''; libRender(true);
+    const r = $('edReview'); if (r?.dataset.open === 'pv') r.replaceChildren(pvPanel());
+    const after = hooks.pvInfo();
+    status(after.pending ? `🎓 Faltam ${after.pending} arquivos: toque em 🎓 na pasta para continuar.` : `🎓 Pronto: ${after.items} questões reais${after.gabs ? ` e ${after.gabs} gabaritos ligados` : ''}. Abra 📝 Provas anteriores para treinar.`);
+    if (!after.pending) pvOpen();
+  };
+  function pvOpen() {
+    const r = $('edReview'); if (!r) return;
+    r.dataset.open = 'pv'; r.replaceChildren(pvPanel());
+    r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
   function pvPanel() {
     const bank = pvBank(), temas = pvTemas(), docs = pvDocs();
