@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.48</title>
+  <title>Leitor de Estudo Ativo • Versão 9.49</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -183,6 +183,25 @@
     .perfil-opt small { color: var(--muted); font-weight: 500; }
     .perfil-opt[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
     .pr-tabs button[hidden] { display: none; }
+    .v3d { position: fixed; inset: 0; z-index: 1300; background: #07121c; }
+    html.v3d-open, html.v3d-open body { overflow: hidden; }
+    .v3d-stage { position: absolute; inset: 0; overflow: hidden; }
+    .v3d-stage canvas { display: block; width: 100% !important; height: 100% !important; }
+    .v3d-ui { position: absolute; inset: 0; pointer-events: none; color: #eafcff; font-family: system-ui, sans-serif; }
+    .v3d-card { position: absolute; left: 18px; top: calc(18px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 2px; opacity: 0; transform: translateY(-8px); transition: .6s; max-width: calc(100% - 80px); }
+    .v3d-card.show { opacity: 1; transform: none; }
+    .v3d-num { font: 800 34px/1 system-ui, sans-serif; color: #3fe0c5; }
+    .v3d-tit { font: 800 22px/1.15 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; }
+    .v3d-sub { font-size: 13px; opacity: .7; }
+    .v3d-cap { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); width: min(92%, 760px); text-align: center; font: 600 18px/1.4 system-ui, sans-serif; background: rgba(7,18,28,.75); padding: 10px 14px; border-radius: 12px; }
+    .v3d-cap:empty { display: none; }
+    .v3d-chaps { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; pointer-events: auto; padding: 0 8px; }
+    .v3d-chaps button { font: 600 12px system-ui, sans-serif; color: #bfe9f2; background: rgba(20,50,66,.8); border: 1px solid #1f5a70; border-radius: 999px; padding: 6px 11px; min-height: 32px; }
+    .v3d-chaps button.on { background: #3fe0c5; color: #05202a; border-color: #3fe0c5; }
+    .v3d-bar { position: absolute; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 14px; }
+    .v3d-bar button, .v3d-close { font-size: 20px; min-width: 48px; min-height: 48px; border-radius: 999px; border: 1px solid #1f5a70; background: rgba(20,50,66,.85); color: #eafcff; }
+    .v3d-bar .v3d-play { background: #3fe0c5; color: #05202a; border-color: #3fe0c5; min-width: 64px; }
+    .v3d-close { position: absolute; right: 14px; top: calc(14px + env(safe-area-inset-top)); }
     .pr-more { border-style: dashed; }
     .mm { display: grid; gap: 12px; }
     .mm-center { justify-self: center; text-align: center; padding: 12px 18px; border-radius: 14px; background: var(--primary); color: var(--on-primary); font-weight: 800; font-size: 1.05rem; max-width: 100%; }
@@ -631,7 +650,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.48</div>
+      <div class="eyebrow">Estudo com áudio • v9.49</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -869,6 +888,7 @@
     <p class="hint" style="margin-top:-8px;">Tudo gerado a partir do arquivo aberto na etapa 1.</p>
     <div class="pr-tabs" role="tablist">
       <button type="button" role="tab" data-tab="pod" data-perfis="ouvir" aria-selected="false">🎧 Podcast / História</button>
+      <button type="button" role="tab" data-tab="vid" data-perfis="ver" aria-selected="false">🎬 Vídeo 3D</button>
       <button type="button" role="tab" data-tab="map" data-perfis="ver" aria-selected="false">🗺 Mapa mental</button>
       <button type="button" role="tab" data-tab="ex" data-perfis="praticar" aria-selected="false">✋ Exercícios</button>
       <button type="button" role="tab" data-tab="cards" data-perfis="praticar ver" aria-selected="true">🃏 Flashcards</button>
@@ -922,6 +942,14 @@
       <p class="hint">Exercícios para <strong>fazer com as mãos</strong>: ordenar etapas, ligar conceito e definição, classificar exemplos e completar a lei. Correção na hora.</p>
       <div class="toolbar" style="margin-top:6px"><button type="button" class="primary" id="exGen">✋ Criar exercícios deste arquivo</button></div>
       <div id="exOut" class="ile-out"></div>
+    </div>
+    <div class="pr-pane" data-pane="vid" hidden>
+      <p class="hint">A IA transforma o arquivo aberto num <strong>vídeo explicativo em 3D</strong>: capítulos com cenas animadas (esteira, camadas, rede, escudo, banco de dados, linha do tempo, nuvem e contêineres) e narração na voz escolhida no app. Fica salvo junto com o arquivo.</p>
+      <div class="toolbar" style="margin-top:6px">
+        <button type="button" class="primary" id="vidGen">🎬 Ver vídeo 3D deste arquivo</button>
+        <button type="button" id="vidRemake">↻ Refazer o roteiro</button>
+      </div>
+      <p class="hint" id="vidStatus" role="status"></p>
     </div>
     <div class="pr-pane" data-pane="pod" hidden>
       <p class="hint">Transforma o material em áudio de 5 a 9 minutos, que entra na sua biblioteca para ouvir com o player (inclusive no modo livro).</p>
@@ -4173,6 +4201,7 @@ ${material}
     if (!t) { ctHint(); return; }
     ct.t = t;
     t.onLine?.(({ id }) => {
+      if (typeof id === 'string' && id.startsWith('v3d:')) { hooks.v3dLine?.(id); return; }
       if (!ct.active || ct.token !== state.session) return;
       const i = Number(id);
       if (!Number.isFinite(i) || i < 0 || i >= state.blocks.length) return;
@@ -4203,6 +4232,356 @@ ${material}
     }
     ctHint();
   })();
+
+  // ===================== 🎬 Vídeo explicativo 3D =====================
+  // A IA transforma o texto em capítulos com cenas 3D (esteira, camadas, rede, escudo, banco de dados);
+  // o three.js desenha em tempo real e a narração usa a voz escolhida no app.
+  const V3_THREE = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
+  const V3_CENAS = ['fluxo', 'camadas', 'rede', 'escudo', 'banco', 'tempo', 'nuvem', 'conteineres'];
+  const v3 = { player: null, script: null, pos: [0, 0], token: 0, playing: false, claude: false, THREE: null };
+  // Vídeo explicativo 3D: capítulos com cenas 3D em tempo real (three.js), títulos, legenda e narração.
+  // script = { titulo, capitulos: [{ titulo, cena: 'fluxo'|'camadas'|'rede'|'escudo'|'banco', rotulos: [...], falas: [...] }] }
+  function v3Create(THREE, host, script, opts = {}) {
+    const W = () => host.clientWidth, H = () => host.clientHeight;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setSize(W(), H());
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x07121c);
+    scene.fog = new THREE.Fog(0x07121c, 14, 34);
+    const camera = new THREE.PerspectiveCamera(45, W() / H(), 0.1, 100);
+    const hemi = new THREE.HemisphereLight(0x9fd8ff, 0x0b1a26, 0.9); scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(5, 9, 6); key.castShadow = true;
+    key.shadow.mapSize.set(512, 512); Object.assign(key.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 }); scene.add(key);
+    const rim = new THREE.PointLight(0x3fe0c5, 30, 30); rim.position.set(-6, 4, -5); scene.add(rim);
+    // chão com grade suave
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ color: 0x0c1d2b, roughness: 0.9 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+    const grid = new THREE.GridHelper(40, 40, 0x1d4a5e, 0x12303f); grid.position.y = 0.01; grid.material.transparent = true; grid.material.opacity = 0.45; scene.add(grid);
+    // poeira de partículas ao fundo
+    const dustG = new THREE.BufferGeometry(), dp = [];
+    for (let i = 0; i < 400; i++) dp.push((Math.random() - 0.5) * 40, Math.random() * 14, (Math.random() - 0.5) * 40);
+    dustG.setAttribute('position', new THREE.Float32BufferAttribute(dp, 3));
+    const dust = new THREE.Points(dustG, new THREE.PointsMaterial({ color: 0x7fe9ff, size: 0.05, transparent: true, opacity: 0.6 }));
+    scene.add(dust);
+
+    const PAL = [0x3fe0c5, 0x4aa8ff, 0xffb547, 0xff6b8a, 0xa98bff, 0x7ee081];
+    const glossy = c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.25, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.15 });
+    const glass = c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.15, transparent: true, opacity: 0.5, clearcoat: 1, depthWrite: false });
+    const glow = c => new THREE.MeshBasicMaterial({ color: c });
+
+    // rótulo em sprite (canvas)
+    function label(text, { size = 0.55, color = '#eafcff', bg = 'rgba(7,18,28,.72)' } = {}) {
+      const c = document.createElement('canvas'), g = c.getContext('2d'), fs = 64;
+      g.font = `700 ${fs}px system-ui, sans-serif`;
+      const lines = wrap(g, String(text), 900), w = Math.min(1000, Math.max(...lines.map(l => g.measureText(l).width)) + 60), h = lines.length * fs * 1.2 + 40;
+      c.width = w; c.height = h;
+      g.font = `700 ${fs}px system-ui, sans-serif`;
+      g.fillStyle = bg; roundRect(g, 0, 0, w, h, 28); g.fill();
+      g.fillStyle = color; g.textBaseline = 'top';
+      lines.forEach((l, i) => g.fillText(l, 30, 20 + i * fs * 1.2));
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+      sp.scale.set(size * w / fs, size * h / fs, 1); return sp;
+    }
+    function wrap(g, t, max) { const out = []; let cur = ''; for (const w of t.split(/\s+/)) { const tt = cur ? cur + ' ' + w : w; if (g.measureText(tt).width > max && cur) { out.push(cur); cur = w; } else cur = tt; } if (cur) out.push(cur); return out.slice(0, 3); }
+    function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+    const rounded = (w, h, d, r = 0.18) => { const s = new THREE.Shape(), x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); const geo = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 4 }); geo.center(); return geo; };
+
+    // ---------- cenas ----------
+    // cada cena devolve { group, update(t, k), focus(k) -> {pos, look} } ; k = índice da fala atual
+    const SCENES = {
+      fluxo(rot) { // etapas em linha, ligadas por um tubo com pacotes de dados correndo
+        const g = new THREE.Group(), n = Math.max(2, Math.min(6, rot.length)), gap = 3.2, x0 = -(n - 1) * gap / 2, boxes = [];
+        for (let i = 0; i < n; i++) {
+          const m = new THREE.Mesh(rounded(2.1, 1.3, 1.3), glossy(PAL[i % PAL.length])); m.position.set(x0 + i * gap, 0.9, 0); m.castShadow = true; g.add(m); boxes.push(m);
+          const l = label(rot[i] || `Etapa ${i + 1}`, { size: 0.42 }); l.position.set(m.position.x, 2.35, 0); g.add(l);
+        }
+        const curve = new THREE.CatmullRomCurve3(boxes.map(b => b.position.clone().setY(0.9)));
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.09, 12), glass(0x8fe9ff)); g.add(tube);
+        const pk = []; for (let i = 0; i < 10; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), glow(0xfff2a8)); g.add(p); pk.push(p); }
+        return { group: g, update(t, k) { pk.forEach((p, i) => p.position.copy(curve.getPointAt(((t * 0.18) + i / pk.length) % 1))); boxes.forEach((b, i) => { const on = i === k % n; b.scale.setScalar(THREE.MathUtils.lerp(b.scale.x, on ? 1.18 : 1, 0.08)); b.rotation.y = on ? Math.sin(t * 2) * 0.15 : 0; }); },
+          focus(k) { const b = boxes[k % n].position; return { pos: new THREE.Vector3(b.x + 2.5, 3.4, 6.5), look: new THREE.Vector3(b.x, 1, 0) }; }, overview: { pos: new THREE.Vector3(0, 6, 12 + n), look: new THREE.Vector3(0, 1, 0) } };
+      },
+      camadas(rot) { // pilha de camadas de vidro que se abrem
+        const g = new THREE.Group(), n = Math.max(2, Math.min(6, rot.length)), slabs = [];
+        for (let i = 0; i < n; i++) {
+          const s = new THREE.Mesh(rounded(5, 3.2, 0.35, 0.3), glass(PAL[i % PAL.length])); s.rotation.x = -Math.PI / 2; s.position.y = 0.5 + i * 0.9; g.add(s); slabs.push(s);
+          const l = label(rot[i] || `Camada ${i + 1}`, { size: 0.38 }); l.position.set(1.1, s.position.y + 0.3, 1.9); g.add(l); s.userData.l = l;
+        }
+        return { group: g, update(t, k) { slabs.forEach((s, i) => { const on = i === k % n, y = 0.5 + i * (0.9 + 0.5 * (Math.sin(t * 0.6) * 0.5 + 0.5)); s.position.y = THREE.MathUtils.lerp(s.position.y, y + (on ? 0.25 : 0), 0.08); s.userData.l.position.y = s.position.y + 0.3; s.material.emissive = new THREE.Color(on ? PAL[i % PAL.length] : 0x000000); s.material.emissiveIntensity = on ? 0.35 : 0; }); },
+          focus(k) { const y = 0.5 + (k % n) * 1.2; return { pos: new THREE.Vector3(6, y + 3, 7), look: new THREE.Vector3(0.5, y, 0) }; }, overview: { pos: new THREE.Vector3(7, 7, 9), look: new THREE.Vector3(0, 2.5, 0) } };
+      },
+      rede(rot) { // servidor central e nós ao redor trocando pacotes
+        const g = new THREE.Group(), n = Math.max(3, Math.min(7, rot.length)), nodes = [];
+        const hub = new THREE.Mesh(new THREE.IcosahedronGeometry(1.2, 2), glossy(0x3fe0c5)); hub.position.y = 1.6; hub.castShadow = true; g.add(hub);
+        const hl = label(rot[0] || 'Servidor', { size: 0.45 }); hl.position.set(0, 3.3, 0); g.add(hl);
+        for (let i = 1; i < n; i++) {
+          const a = (i / (n - 1)) * Math.PI * 2, p = new THREE.Vector3(Math.cos(a) * 5, 1, Math.sin(a) * 5);
+          const m = new THREE.Mesh(rounded(1.2, 0.9, 0.9, 0.15), glossy(PAL[i % PAL.length])); m.position.copy(p); m.castShadow = true; g.add(m); nodes.push(m);
+          const l = label(rot[i] || `Nó ${i}`, { size: 0.36 }); l.position.set(p.x, 2.1, p.z); g.add(l);
+          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([p, hub.position]), new THREE.LineBasicMaterial({ color: 0x2c8fb0 })); g.add(line);
+        }
+        const pk = nodes.map(() => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), glow(0xfff2a8)); g.add(s); return s; });
+        return { group: g, update(t, k) { hub.rotation.y = t * 0.4; pk.forEach((s, i) => { const f = (t * 0.5 + i * 0.37) % 1, dir = i % 2 ? f : 1 - f; s.position.lerpVectors(nodes[i].position, hub.position, dir); }); nodes.forEach((m, i) => m.scale.setScalar(THREE.MathUtils.lerp(m.scale.x, (i + 1) === k % n ? 1.3 : 1, 0.08))); },
+          focus(k) { const i = k % n; const p = i === 0 ? hub.position : nodes[i - 1].position; return { pos: p.clone().multiplyScalar(1.6).add(new THREE.Vector3(0, 5, 7)), look: p.clone() }; }, overview: { pos: new THREE.Vector3(0, 9, 11), look: new THREE.Vector3(0, 1, 0) } };
+      },
+      escudo(rot) { // escudo protegendo o núcleo; ataques batem e se desfazem
+        const g = new THREE.Group();
+        const core = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), glossy(0x4aa8ff)); core.position.y = 1.5; core.castShadow = true; g.add(core);
+        const cl = label(rot[0] || 'Sistema', { size: 0.42 }); cl.position.set(0, 3.75, 0); g.add(cl);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(3, 48, 32, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0x3fe0c5, transparent: true, opacity: 0.18, roughness: 0.1, side: THREE.DoubleSide, emissive: 0x3fe0c5, emissiveIntensity: 0.15 })); g.add(dome);
+        const wire = new THREE.Mesh(dome.geometry, new THREE.MeshBasicMaterial({ color: 0x3fe0c5, wireframe: true, transparent: true, opacity: 0.15 })); g.add(wire);
+        const att = [], labs = [];
+        for (let i = 0; i < 8; i++) { const s = new THREE.Mesh(new THREE.TetrahedronGeometry(0.28), glossy(0xff6b8a)); g.add(s); att.push({ s, a: Math.random() * 6.28, h: 0.8 + Math.random() * 2.5, off: Math.random() }); }
+        rot.slice(1, 5).forEach((r, i) => { const l = label(r, { size: 0.34, color: '#ffd6df' }); const a = i * 1.57 + 0.6; l.position.set(Math.cos(a) * 5.2, 2.4, Math.sin(a) * 5.2); g.add(l); labs.push(l); });
+        return { group: g, update(t, k) { core.rotation.set(t * 0.3, t * 0.5, 0); wire.rotation.y = t * 0.1; att.forEach(o => { const f = (t * 0.35 + o.off) % 1, r = THREE.MathUtils.lerp(8, 3.05, f); o.s.position.set(Math.cos(o.a) * r, o.h, Math.sin(o.a) * r); o.s.scale.setScalar(f > 0.92 ? (1 - f) * 12 : 1); o.s.rotation.x = t * 3; }); dome.material.emissiveIntensity = 0.15 + 0.1 * Math.sin(t * 4); },
+          focus(k) { const i = k % Math.max(1, labs.length + 1); if (!i || !labs[i - 1]) return this.overview; const p = labs[i - 1].position; return { pos: p.clone().multiplyScalar(1.6).setY(4), look: new THREE.Vector3(0, 1.5, 0) }; }, overview: { pos: new THREE.Vector3(0, 6, 10), look: new THREE.Vector3(0, 1.5, 0) } };
+      },
+      banco(rot) { // bancos de dados (cilindros) recebendo blocos de dados
+        const g = new THREE.Group(), n = Math.max(1, Math.min(4, rot.length)), dbs = [];
+        for (let i = 0; i < n; i++) {
+          const d = new THREE.Group(), x = (i - (n - 1) / 2) * 3.4;
+          for (let j = 0; j < 3; j++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.55, 48), glossy(PAL[i % PAL.length])); c.position.y = 0.4 + j * 0.65; c.castShadow = true; d.add(c); }
+          d.position.x = x; g.add(d); dbs.push(d);
+          const l = label(rot[i] || `Tabela ${i + 1}`, { size: 0.4 }); l.position.set(x, 2.9, 0); g.add(l);
+        }
+        const cubes = []; for (let i = 0; i < 14; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), glow(PAL[i % PAL.length])); g.add(c); cubes.push({ c, i: i % n, off: i / 14 }); }
+        return { group: g, update(t, k) { cubes.forEach(o => { const f = (t * 0.3 + o.off) % 1, d = dbs[o.i].position; o.c.position.set(d.x + Math.sin(o.off * 20) * (1 - f) * 2, 6 - f * 4.6, Math.cos(o.off * 20) * (1 - f) * 2); o.c.rotation.set(t, t, 0); o.c.visible = f < 0.97; }); dbs.forEach((d, i) => d.rotation.y = i === k % n ? t * 0.8 : 0); },
+          focus(k) { const d = dbs[k % n].position; return { pos: new THREE.Vector3(d.x + 2, 3.8, 6), look: new THREE.Vector3(d.x, 1.2, 0) }; }, overview: { pos: new THREE.Vector3(0, 5, 10 + n), look: new THREE.Vector3(0, 1.2, 0) } };
+      },
+      tempo(rot) { // linha do tempo: marcos sobre uma régua, com um cursor andando
+        const g = new THREE.Group(), n = Math.max(2, Math.min(6, rot.length)), gap = 3, x0 = -(n - 1) * gap / 2, marks = [];
+        const bar = new THREE.Mesh(new THREE.BoxGeometry((n - 1) * gap + 2, 0.18, 0.5), glossy(0x2c8fb0)); bar.position.y = 0.3; bar.receiveShadow = true; g.add(bar);
+        for (let i = 0; i < n; i++) {
+          const h = 1.2 + (i % 2) * 0.8, x = x0 + i * gap;
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, h, 12), glow(0x7fe9ff)); pole.position.set(x, 0.3 + h / 2, 0); g.add(pole);
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.25, 40), glossy(PAL[i % PAL.length])); m.rotation.x = Math.PI / 2; m.position.set(x, 0.3 + h, 0); m.castShadow = true; g.add(m); marks.push(m);
+          const l = label(rot[i] || `Marco ${i + 1}`, { size: 0.36 }); l.position.set(x, 0.3 + h + 1.05, 0); g.add(l);
+        }
+        const cursor = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 20), glow(0xfff2a8)); g.add(cursor);
+        return { group: g, update(t, k) { const i = k % n; cursor.position.x = THREE.MathUtils.lerp(cursor.position.x, x0 + i * gap, 0.05); cursor.position.y = 0.6 + Math.abs(Math.sin(t * 3)) * 0.25; marks.forEach((m, j) => { m.rotation.z = j === i ? t * 2 : 0; m.scale.setScalar(THREE.MathUtils.lerp(m.scale.x, j === i ? 1.3 : 1, 0.08)); }); },
+          focus(k) { const x = x0 + (k % n) * gap; return { pos: new THREE.Vector3(x + 1.5, 3.2, 6), look: new THREE.Vector3(x, 1.4, 0) }; }, overview: { pos: new THREE.Vector3(0, 5, 9 + n * 1.2), look: new THREE.Vector3(0, 1.2, 0) } };
+      },
+      nuvem(rot) { // nuvem com serviços orbitando e dados subindo dos dispositivos
+        const g = new THREE.Group(), cloud = new THREE.Group(), n = Math.max(2, Math.min(6, rot.length));
+        [[0, 0, 0, 1.4], [1.3, -0.2, 0.2, 1.05], [-1.3, -0.2, 0, 1.05], [0.6, 0.6, -0.3, 1], [-0.6, 0.5, 0.3, 0.95]].forEach(([x, y, z, r]) => { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), glossy(0xeaf6ff)); b.position.set(x, y, z); b.castShadow = true; cloud.add(b); });
+        cloud.position.y = 4; g.add(cloud);
+        const cl = label(rot[0] || 'Nuvem', { size: 0.42 }); cl.position.set(0, 6.1, 0); g.add(cl);
+        const svcs = [];
+        for (let i = 1; i < n; i++) { const m = new THREE.Mesh(rounded(0.9, 0.9, 0.9, 0.15), glossy(PAL[i % PAL.length])); m.castShadow = true; g.add(m); const l = label(rot[i], { size: 0.32 }); g.add(l); svcs.push({ m, l, a: (i / (n - 1)) * Math.PI * 2 }); }
+        const devs = [-3, 0, 3].map((x, i) => { const d = new THREE.Mesh(rounded(1.1, 0.7, 0.15, 0.1), glossy(0x34495e)); d.position.set(x, 0.5, 2.5); d.rotation.x = -0.4; g.add(d); return d; });
+        const ups = []; for (let i = 0; i < 9; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), glow(0xfff2a8)); g.add(s); ups.push({ s, d: devs[i % 3], off: i / 9 }); }
+        return { group: g, update(t, k) { cloud.position.y = 4 + Math.sin(t) * 0.12; svcs.forEach((o, i) => { const a = o.a + t * 0.25, r = 3.2; o.m.position.set(Math.cos(a) * r, 3.6 + Math.sin(t + i) * 0.2, Math.sin(a) * r); o.m.rotation.y = t; o.l.position.set(o.m.position.x, o.m.position.y + 0.95, o.m.position.z); o.m.scale.setScalar(THREE.MathUtils.lerp(o.m.scale.x, i + 1 === k % n ? 1.35 : 1, 0.08)); }); ups.forEach(o => { const f = (t * 0.4 + o.off) % 1; o.s.position.set(o.d.position.x * (1 - f), 0.6 + f * 3.2, 2.5 * (1 - f)); o.s.visible = f < 0.95; }); },
+          focus(k) { const i = k % n; if (!i || !svcs[i - 1]) return this.overview; const p = svcs[i - 1].m.position; return { pos: p.clone().multiplyScalar(1.7).add(new THREE.Vector3(0, 1.5, 3)), look: p.clone() }; }, overview: { pos: new THREE.Vector3(0, 5, 11), look: new THREE.Vector3(0, 2.8, 0) } };
+      },
+      conteineres(rot) { // navio/servidor com contêineres empilhados (Docker, Kubernetes, módulos)
+        const g = new THREE.Group(), n = Math.max(2, Math.min(6, rot.length)), boxes = [];
+        const base = new THREE.Mesh(rounded(8, 0.6, 3.4, 0.2), glossy(0x1f3b4d)); base.position.y = 0.35; base.receiveShadow = true; g.add(base);
+        const bl = label(rot[0] || 'Host', { size: 0.36 }); bl.position.set(0, 0.9, 2.2); g.add(bl);
+        for (let i = 1; i < n; i++) {
+          const col = (i - 1) % 3, row = Math.floor((i - 1) / 3);
+          const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1, 1.2), glossy(PAL[i % PAL.length])); m.castShadow = true;
+          const ribs = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.9, 1.25), new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.25 })); m.add(ribs);
+          m.userData.home = new THREE.Vector3((col - 1) * 2.5, 1.2 + row * 1.1, 0); m.position.copy(m.userData.home).setY(8 + i); g.add(m);
+          const l = label(rot[i], { size: 0.32 }); g.add(l); boxes.push({ m, l });
+        }
+        return { group: g, update(t, k) { boxes.forEach((o, i) => { const on = i + 1 === k % n, h = o.m.userData.home; o.m.position.x = THREE.MathUtils.lerp(o.m.position.x, h.x, 0.06); o.m.position.y = THREE.MathUtils.lerp(o.m.position.y, h.y + (on ? 0.35 + Math.sin(t * 3) * 0.08 : 0), 0.06); o.l.position.set(o.m.position.x, o.m.position.y + 0.95, 0.7); }); },
+          focus(k) { const i = k % n; if (!i || !boxes[i - 1]) return this.overview; const p = boxes[i - 1].m.userData.home; return { pos: new THREE.Vector3(p.x + 2, p.y + 2.5, 5.5), look: p.clone() }; }, overview: { pos: new THREE.Vector3(5, 6, 9), look: new THREE.Vector3(0, 1.5, 0) } };
+      }
+    };
+
+    // ---------- interface: título do capítulo, legenda, capítulos ----------
+    const ui = document.createElement('div'); ui.className = 'v3d-ui';
+    ui.innerHTML = `<div class="v3d-card"><span class="v3d-num"></span><b class="v3d-tit"></b><small class="v3d-sub"></small></div>
+      <div class="v3d-cap"></div><div class="v3d-chaps"></div>`;
+    host.appendChild(ui);
+    const card = ui.querySelector('.v3d-card'), cap = ui.querySelector('.v3d-cap'), chapsEl = ui.querySelector('.v3d-chaps');
+    script.capitulos.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = c.titulo; b.onclick = () => opts.onChapter?.(i); chapsEl.appendChild(b); });
+
+    let cur = null, ci = -1, fi = 0, tStart = performance.now(), camPos = new THREE.Vector3(0, 8, 16), camLook = new THREE.Vector3(0, 1, 0), target = null, alive = true;
+    function build(i) {
+      if (cur) scene.remove(cur.group);
+      const c = script.capitulos[i], make = SCENES[c.cena] || SCENES.fluxo;
+      cur = make((c.rotulos || []).map(String)); scene.add(cur.group);
+      card.querySelector('.v3d-num').textContent = String(i + 1).padStart(2, '0');
+      card.querySelector('.v3d-tit').textContent = c.titulo || '';
+      card.querySelector('.v3d-sub').textContent = script.titulo || '';
+      card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
+      [...chapsEl.children].forEach((b, k) => b.classList.toggle('on', k === i));
+      camPos.copy(cur.overview.pos).add(new THREE.Vector3(4, 3, 4)); camLook.copy(cur.overview.look);
+    }
+    // mostra o capítulo i, fala f (a narração de fora chama isto quando começa cada frase)
+    function cue(i, f) {
+      if (i !== ci) { ci = i; build(i); }
+      fi = f;
+      target = f === 0 ? cur.overview : cur.focus(f - 1);
+      cap.textContent = (script.capitulos[i].falas || [])[f] || '';
+    }
+    function frame(now) {
+      if (!alive) return;
+      const t = Math.max(0, (now - tStart) / 1000);
+      if (cur) cur.update(t, Math.max(0, fi - 1));
+      if (target) {
+        // celular em pé: afasta a câmera para caber tudo na tela
+        const far = W() < H() ? 1.5 : 1, want = target.look.clone().add(target.pos.clone().sub(target.look).multiplyScalar(far));
+        camPos.lerp(want, 0.025); camLook.lerp(target.look, 0.04);
+      }
+      const sway = new THREE.Vector3(Math.sin(t * 0.25) * 0.6, Math.sin(t * 0.35) * 0.2, 0);
+      camera.position.copy(camPos).add(sway); camera.lookAt(camLook);
+      dust.rotation.y = t * 0.02;
+      renderer.render(scene, camera);
+      requestAnimationFrame(frame);
+    }
+    const fit = () => { camera.fov = W() < H() ? 62 : 45; };
+    fit();
+    const onResize = () => { fit(); camera.aspect = W() / H(); camera.updateProjectionMatrix(); renderer.setSize(W(), H()); };
+    window.addEventListener('resize', onResize);
+    requestAnimationFrame(frame);
+    return { cue, stop() { alive = false; window.removeEventListener('resize', onResize); scene.traverse(o => { o.geometry?.dispose?.(); o.material?.map?.dispose?.(); o.material?.dispose?.(); }); renderer.dispose(); host.innerHTML = ''; }, renderer };
+  }
+  async function v3Script(text, title, say) {
+    const data = await ask(`Você é roteirista de VÍDEOS EXPLICATIVOS EM 3D para quem estuda para concurso. Transforme o MATERIAL num vídeo curto.
+- 4 a 6 capítulos, na ordem lógica do conteúdo, cobrindo o que é mais cobrado em prova.
+- "cena": escolha a que melhor DESENHA a ideia do capítulo:
+  • "fluxo" = sequência, etapas, processo, ciclo, pipeline;
+  • "camadas" = níveis, hierarquia, arquitetura em camadas, modelo OSI/TCP-IP;
+  • "rede" = um centro e vários participantes (cliente-servidor, API, microsserviços, órgãos e atores);
+  • "escudo" = segurança, proteção, ameaças, riscos, controles;
+  • "banco" = dados, armazenamento, tabelas, backup, replicação.
+  • "tempo" = linha do tempo, evolução, histórico, versões, prazos;
+  • "nuvem" = computação em nuvem, serviços (IaaS/PaaS/SaaS), SaaS, sincronização de dispositivos;
+  • "conteineres" = contêineres, Docker, Kubernetes, módulos ou componentes empacotados num mesmo host.
+  Varie as cenas quando o conteúdo permitir.
+- "rotulos": 2 a 6 nomes CURTOS (no máximo 3 palavras), na mesma ordem em que a narração fala deles. Em "escudo", o 1º é o que é protegido e os outros são as ameaças. Em "rede", "nuvem" e "conteineres", o 1º é o centro (servidor, nuvem ou host).
+- "falas": 3 a 5 frases curtas (até 25 palavras), em português do Brasil, didáticas, como um professor narrando. A 1ª apresenta o capítulo; da 2ª em diante, cada frase explica um rótulo, na ordem.
+- Seja fiel ao MATERIAL. Não invente.
+Responda APENAS com JSON válido: {"titulo":"","capitulos":[{"titulo":"","cena":"fluxo","rotulos":[""],"falas":[""]}]}
+
+TÍTULO: ${title}
+MATERIAL:
+"""
+${String(text).slice(0, 26000)}
+"""`, 'Roteirizando o vídeo 3D…', { expect: 3500 });
+    const caps = (data?.capitulos || []).filter(c => c && (c.falas || []).length).slice(0, 7).map(c => ({
+      titulo: String(c.titulo || '').slice(0, 60), cena: V3_CENAS.includes(c.cena) ? c.cena : 'fluxo',
+      rotulos: (c.rotulos || []).map(r => String(r).slice(0, 28)).filter(Boolean).slice(0, 6),
+      falas: (c.falas || []).map(String).filter(Boolean).slice(0, 6)
+    }));
+    if (!caps.length) { say?.('A IA não conseguiu montar o roteiro agora. Tente de novo em instantes.', true); return null; }
+    return { titulo: String(data.titulo || title || '').slice(0, 70), capitulos: caps };
+  }
+  // Cria (ou reabre) o vídeo de um arquivo da biblioteca
+  async function v3ForDoc(doc, say, { remake = false } = {}) {
+    if (!doc) { say?.('Abra um arquivo primeiro.', true); return; }
+    if (doc.pending && !(await prepareDoc(doc))) { say?.('Não consegui ler o arquivo.', true); return; }
+    let script = !remake && doc.video3d?.capitulos?.length ? doc.video3d : null;
+    if (!script) {
+      say?.('🎬 Roteirizando o vídeo 3D… (cerca de 1 minuto)');
+      script = await v3Script(doc.text || '', doc.name.replace(/\.[a-z0-9]+$/i, ''), say);
+      if (!script) return;
+      doc.video3d = script; try { await libDb.put(doc); } catch (_) {}
+    }
+    say?.(`🎬 ${script.capitulos.length} capítulos. Tocando…`);
+    await v3Open(script);
+  }
+  hooks.v3ForDoc = v3ForDoc;
+  {
+    const vs = (m, e) => { const x = $('vidStatus'); if (x) { x.textContent = m; x.classList.toggle('error', !!e); } status(m, e); };
+    $('vidGen')?.addEventListener('click', () => v3ForDoc(libDoc(lib.activeId), vs));
+    $('vidRemake')?.addEventListener('click', () => v3ForDoc(libDoc(lib.activeId), vs, { remake: true }));
+  }
+
+  async function v3Open(script) {
+    v3Close();
+    if (!v3.THREE) {
+      try { v3.THREE = await import(V3_THREE); }
+      catch (_) { status('Não consegui carregar o 3D (precisa de internet na primeira vez).', true); return; }
+    }
+    const wrap = el('div', { class: 'v3d', role: 'dialog', 'aria-label': 'Vídeo explicativo 3D' });
+    const stage = el('div', { class: 'v3d-stage' });
+    const bar = el('div', { class: 'v3d-bar' });
+    const bPrev = el('button', { type: 'button', text: '⏮', title: 'Capítulo anterior', 'aria-label': 'Capítulo anterior' });
+    const bPlay = el('button', { type: 'button', class: 'v3d-play', text: 'Ⅱ', title: 'Pausar', 'aria-label': 'Pausar' });
+    const bNext = el('button', { type: 'button', text: '⏭', title: 'Próximo capítulo', 'aria-label': 'Próximo capítulo' });
+    const bClose = el('button', { type: 'button', class: 'v3d-close', text: '✕', title: 'Fechar o vídeo', 'aria-label': 'Fechar o vídeo' });
+    bar.append(bPrev, bPlay, bNext);
+    wrap.append(stage, bar, bClose);
+    document.body.append(wrap);
+    document.documentElement.classList.add('v3d-open');
+    v3.script = script;
+    try {
+      v3.player = v3Create(v3.THREE, stage, script, { onChapter: i => v3Narrate(i, 0) });
+    } catch (e) { v3Close(); status('Este aparelho não conseguiu abrir o 3D (WebGL indisponível).', true); return; }
+    bPrev.onclick = () => v3Narrate(Math.max(0, v3.pos[0] - (v3.pos[1] > 0 ? 0 : 1)), 0);
+    bNext.onclick = () => { if (v3.pos[0] + 1 < script.capitulos.length) v3Narrate(v3.pos[0] + 1, 0); };
+    bPlay.onclick = () => (v3.playing ? v3Pause() : v3Narrate(...v3.pos));
+    bClose.onclick = v3Close;
+    v3.ui = { bPlay };
+    v3Narrate(0, 0);
+  }
+  function v3SetPlaying(on) { v3.playing = on; if (v3.ui) { v3.ui.bPlay.textContent = on ? 'Ⅱ' : '▶'; v3.ui.bPlay.title = on ? 'Pausar' : 'Continuar'; v3.ui.bPlay.setAttribute('aria-label', v3.ui.bPlay.title); } }
+  function v3Silence() {
+    if (v3.claude && ct.t) { try { ct.t.stop(); } catch (_) {} }
+    v3.claude = false;
+    try { synth?.cancel(); } catch (_) {}
+  }
+  function v3Pause() { v3.token++; v3Silence(); v3SetPlaying(false); }
+  function v3Close() {
+    v3.token++; v3Silence(); hooks.v3dLine = null;
+    v3.player?.stop(); v3.player = null; v3.ui = null; v3.playing = false;
+    document.querySelector('.v3d')?.remove();
+    document.documentElement.classList.remove('v3d-open');
+  }
+  function v3Lines(ci, fi) {
+    const out = [];
+    v3.script.capitulos.forEach((c, i) => { if (i < ci) return; (c.falas || []).forEach((t, f) => { if (i === ci && f < fi) return; out.push({ c: i, f, text: t }); }); });
+    return out;
+  }
+  function v3Narrate(ci, fi) {
+    if (!v3.player) return;
+    v3Silence();
+    const tok = ++v3.token;
+    if (state.mode === 'playing' || state.mode === 'paused') stop(); // a leitura do texto para enquanto o vídeo toca
+    v3.pos = [ci, fi]; v3.player.cue(ci, fi); v3SetPlaying(true);
+    const lines = v3Lines(ci, fi);
+    const done = () => { if (tok !== v3.token) return; v3SetPlaying(false); v3.pos = [0, 0]; status('🎬 Fim do vídeo. Toque em ▶ para ver de novo.'); };
+    if (usingClaude()) {
+      v3.claude = true;
+      hooks.v3dLine = id => { if (tok !== v3.token) return; const [, c, f] = id.split(':').map(Number); v3.pos = [c, f]; v3.player?.cue(c, f); };
+      const voice = els.voiceSelect.value.slice(7) || 'buttery';
+      let p;
+      try { p = ct.t.speak(lines.map(l => ({ text: hooks.speakable ? hooks.speakable(l.text) : l.text, id: `v3d:${l.c}:${l.f}`, voice, rate: ctRate(), language: 'pt-BR' }))); }
+      catch (e) { p = Promise.reject(e); }
+      p.then(done).catch(e => {
+        if (tok !== v3.token || e?.code === 'viewer_stopped') return;
+        v3.claude = false; v3System(v3.pos[0], v3.pos[1], tok, done); // voz do Claude falhou: continua com a voz do celular
+      });
+    } else v3System(ci, fi, tok, done);
+  }
+  async function v3System(ci, fi, tok, done) {
+    for (const l of v3Lines(ci, fi)) {
+      if (tok !== v3.token) return;
+      v3.pos = [l.c, l.f]; v3.player?.cue(l.c, l.f);
+      await new Promise(res => {
+        if (!hasSpeech) { setTimeout(res, 1200 + l.text.length * 55); return; }
+        const u = new SpeechSynthesisUtterance(hooks.speakable ? hooks.speakable(l.text) : l.text);
+        const vv = chosenVoice(); if (vv) u.voice = vv; u.lang = vv?.lang || 'pt-BR';
+        u.rate = Number(els.speedRange.value) || 1;
+        let ok = false; const fin = () => { if (!ok) { ok = true; res(); } };
+        u.onend = fin; u.onerror = fin;
+        setTimeout(fin, 4000 + l.text.length * 140); // nunca trava se o celular não avisar o fim
+        synth.speak(u);
+      });
+    }
+    if (tok === v3.token) done();
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.v3d')) { e.stopPropagation(); v3Close(); } }, true);
 
   // ===================== Imagens: armazenamento, exibição e ampliação =====================
   const images = new Map(); // id -> { url, w, h }
@@ -6915,6 +7294,11 @@ ${material}
           if (!found.length) list.append(el('li', { class: 'hint', text: 'Nada encontrado nos seus arquivos sobre estes tópicos. Use “Gerar material do dia” ou suba a apostila da matéria.' }));
           found.forEach(m => list.append(el('li', {}, el('button', { type: 'button', text: `📄 ${m.doc.name} (${colOf(m.doc)})`, onclick: () => openAtTopic(m.doc, b.topicos.join(' ')) }))));
           box2.append(list);
+        } }));
+        acts.append(el('button', { type: 'button', text: '🎬 Vídeo 3D', onclick: async () => {
+          // Vídeo 3D do material do dia (gera o material antes, se ainda não existe)
+          if (!(b.docId && libDoc(b.docId))) { edStatus('Gerando o material do dia para o vídeo…'); if (!(await edMaterial(b))) return; }
+          await hooks.v3ForDoc(libDoc(b.docId), edStatus);
         } }));
         acts.append(el('button', { type: 'button', text: '🎧 Podcast', onclick: async () => {
           // Usa o material do dia (gera antes, se ainda não existe) e transforma em podcast.
