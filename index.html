@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.51</title>
+  <title>Leitor de Estudo Ativo • Versão 9.52</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -204,6 +204,11 @@
     @media (max-width: 600px) { .v3d-chaps { width: auto; max-width: 46vw; } .v3d-chaps button:not(.on) .t { display: none; } }
     .v3d-chaps button.on { background: #3fe0c5; color: #05202a; border-color: #3fe0c5; }
     .v3d-chaps button:hover:not(.on) { border-left-color: #3fe0c5; }
+    .v3d-chaps, .v3d-cap { display: none !important; }
+    .v3d .v3d-prog, .v3d .v3d-bar { opacity: 0; pointer-events: none; transition: opacity .25s; }
+    .v3d.ui-on .v3d-prog, .v3d.ui-on .v3d-bar { opacity: 1; pointer-events: auto; }
+    .v3d-toast { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(7,18,28,.82); color: #eafcff; font: 600 15px system-ui, sans-serif; padding: 10px 16px; border-radius: 12px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+    .v3d-toast.show { opacity: 1; }
     .v3d-prog { position: absolute; left: 14px; right: 14px; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; }
     .v3d-track { position: relative; flex: 1; height: 8px; border-radius: 99px; background: rgba(191,233,242,.18); cursor: pointer; }
     .v3d-track::before { content: ''; position: absolute; inset: -10px 0; } /* área de toque maior */
@@ -215,7 +220,7 @@
     .v3d-bar { position: absolute; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 14px; }
     .v3d-bar button, .v3d-close { font-size: 20px; min-width: 48px; min-height: 48px; border-radius: 999px; border: 1px solid #1f5a70; background: rgba(20,50,66,.85); color: #eafcff; }
     .v3d-bar .v3d-play { background: #3fe0c5; color: #05202a; border-color: #3fe0c5; min-width: 64px; }
-    .v3d-close { position: absolute; right: 14px; top: calc(14px + env(safe-area-inset-top)); }
+    .v3d-close { position: absolute; right: 12px; top: calc(12px + env(safe-area-inset-top)); min-width: 40px !important; min-height: 40px !important; font-size: 16px !important; opacity: .7; }
     .pr-more { border-style: dashed; }
     .mm { display: grid; gap: 12px; }
     .mm-center { justify-self: center; text-align: center; padding: 12px 18px; border-radius: 14px; background: var(--primary); color: var(--on-primary); font-weight: 800; font-size: 1.05rem; max-width: 100%; }
@@ -664,7 +669,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.51</div>
+      <div class="eyebrow">Estudo com áudio • v9.52</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -4739,6 +4744,7 @@ ${material}
       card.querySelector('.v3d-tit').textContent = c.titulo || '';
       card.querySelector('.v3d-sub').textContent = script.titulo || '';
       card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
+    clearTimeout(build.h); build.h = setTimeout(() => card.classList.remove('show'), 3500); // o título some para a cena ficar livre
       [...chapsEl.children].forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); });
       camPos.copy(cur.overview.pos).add(new THREE.Vector3(4, 3, 4)); camLook.copy(cur.overview.look);
     }
@@ -4867,7 +4873,40 @@ ${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slic
     v3Open({ titulo: 'Revisão dos meus erros', capitulos: all });
   };
   // Cria (ou reabre) o vídeo de um arquivo da biblioteca
-  async function v3ForDoc(doc, say, { remake = false } = {}) {
+  // Gera em segundo plano, um por vez, o roteiro dos próximos vídeos da fila
+  async function v3Background() {
+    if (v3.bgBusy) return; v3.bgBusy = true;
+    try {
+      for (;;) {
+        const d = (v3.queue || []).find(x => !x.video3d?.capitulos?.length && !x.v3fail);
+        if (!d) break;
+        v3.bgDoc = d.id; v3BgNote();
+        if (d.pending && !(await prepareDoc(d))) { d.v3fail = true; continue; }
+        const sc = await v3Script(d.text || '', d.name.replace(/\.[a-z0-9]+$/i, ''));
+        if (sc) { d.video3d = sc; try { await libDb.put(d); } catch (_) {} } else d.v3fail = true;
+        v3.bgDoc = null; v3BgNote(); v3.waitNext?.();
+      }
+    } finally { v3.bgBusy = false; v3.bgDoc = null; v3BgNote(); }
+  }
+  function v3BgNote() {
+    const n = (v3.queue || []).filter(x => x.video3d?.capitulos?.length).length, tot = (v3.queue || []).length;
+    if (!tot) return;
+    status(v3.bgDoc ? `🎬 Gerando os próximos vídeos em segundo plano… (${n}/${tot} prontos)` : `🎬 ${n}/${tot} vídeos da pasta prontos.`);
+  }
+  // Fim de um vídeo: passa sozinho para o próximo da fila (espera ficar pronto, se preciso)
+  function v3PlayNext() {
+    const q = v3.queue || [], i = q.findIndex(x => x.id === v3.docId), next = q[i + 1];
+    if (!next || !document.querySelector('.v3d')) return false;
+    const go = () => { v3.waitNext = null; v3.docId = next.id; v3Open(next.video3d, { keepQueue: true }); };
+    if (next.video3d?.capitulos?.length) { setTimeout(go, 1200); return true; }
+    if (next.v3fail) return false;
+    v3Toast('Preparando o próximo vídeo…');
+    v3.waitNext = () => { if (next.video3d?.capitulos?.length) go(); };
+    v3Background();
+    return true;
+  }
+  function v3Toast(msg) { const w = document.querySelector('.v3d'); if (!w) return; let t = w.querySelector('.v3d-toast'); if (!t) { t = el('div', { class: 'v3d-toast' }); w.append(t); } t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3500); }
+  async function v3ForDoc(doc, say, { remake = false, queue = null } = {}) {
     if (!doc) { say?.('Abra um arquivo primeiro.', true); return; }
     if (doc.pending && !(await prepareDoc(doc))) { say?.('Não consegui ler o arquivo.', true); return; }
     let script = !remake && doc.video3d?.capitulos?.length ? doc.video3d : null;
@@ -4877,8 +4916,13 @@ ${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slic
       if (!script) return;
       doc.video3d = script; try { await libDb.put(doc); } catch (_) {}
     }
-    say?.(`🎬 ${script.capitulos.length} capítulos. Tocando…`);
-    await v3Open(script);
+    say?.(`🎬 Tocando o vídeo 3D…`);
+    // fila: os outros arquivos da mesma pasta (ou a pasta inteira, pelo botão 🎬 da pasta)
+    const q = queue || lib.docs.filter(d => colOf(d) === colOf(doc));
+    v3.queue = q.slice(Math.max(0, q.findIndex(d => d.id === doc.id)));
+    v3.docId = doc.id;
+    await v3Open(script, { keepQueue: true });
+    if (v3.queue.length > 1) v3Background();
   }
   hooks.v3ForDoc = v3ForDoc;
   {
@@ -4887,7 +4931,8 @@ ${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slic
     $('vidRemake')?.addEventListener('click', () => v3ForDoc(libDoc(lib.activeId), vs, { remake: true }));
   }
 
-  async function v3Open(script) {
+  async function v3Open(script, { keepQueue = false } = {}) {
+    if (!keepQueue) { v3.queue = null; v3.docId = null; }
     v3Close();
     const openTok = (v3.openTok = (v3.openTok || 0) + 1);
     if (!v3.THREE) {
@@ -4922,6 +4967,8 @@ ${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slic
     bNext.onclick = () => { if (v3.pos[0] + 1 < script.capitulos.length) v3Narrate(v3.pos[0] + 1, 0); };
     bPlay.onclick = () => (v3.playing ? v3Pause() : v3Narrate(...v3.pos));
     bClose.onclick = v3Close;
+    // tela limpa: controles e barra só aparecem ao tocar na tela, e somem sozinhos
+    wrap.addEventListener('click', ev => { if (ev.target.closest('button, .v3d-track')) { v3ShowUi(true); return; } v3ShowUi(!wrap.classList.contains('ui-on')); });
     v3.ui = { bPlay, fill, time };
     // duração de cada capítulo ao lado do nome
     wrap.querySelectorAll('.v3d-chaps button').forEach((b, ci) => { const d = v3.tl.items.filter(x => x.c === ci).reduce((a, x) => a + x.dur, 0); b.append(el('small', { class: 'd', text: v3Fmt(d) })); });
@@ -4952,6 +4999,11 @@ ${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slic
     ui.fill.style.width = `${Math.min(100, t / tot * 100)}%`;
     ui.time.textContent = `${v3Fmt(t)} / ${v3Fmt(tot)}`;
   }
+  function v3ShowUi(on) {
+    const w = document.querySelector('.v3d'); if (!w) return;
+    w.classList.toggle('ui-on', on); clearTimeout(v3.uiHide);
+    if (on && v3.playing) v3.uiHide = setTimeout(() => v3.playing && w.classList.remove('ui-on'), 3000);
+  }
   function v3SetPlaying(on) {
     if (!on && v3.playing) v3.frozen = v3Now(); v3.playing = on; if (v3.ui) { v3.ui.bPlay.textContent = on ? 'Ⅱ' : '▶'; v3.ui.bPlay.title = on ? 'Pausar' : 'Continuar'; v3.ui.bPlay.setAttribute('aria-label', v3.ui.bPlay.title); } }
   function v3Silence() {
@@ -4959,10 +5011,10 @@ ${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slic
     v3.claude = false;
     try { synth?.cancel(); } catch (_) {}
   }
-  function v3Pause() { v3.token++; v3Silence(); v3SetPlaying(false); }
+  function v3Pause() { v3.token++; v3Silence(); v3SetPlaying(false); v3ShowUi(true); }
   function v3Close() {
     v3.token++; v3Silence(); hooks.v3dLine = null;
-    v3.player?.stop(); v3.player = null; v3.ui = null; v3.playing = false; clearInterval(v3.timer); v3.tl = null;
+    v3.player?.stop(); v3.player = null; v3.ui = null; v3.playing = false; clearInterval(v3.timer); v3.tl = null; v3.waitNext = null; clearTimeout(v3.uiHide);
     document.querySelector('.v3d')?.remove();
     document.documentElement.classList.remove('v3d-open');
   }
@@ -4978,7 +5030,7 @@ ${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slic
     if (state.mode === 'playing' || state.mode === 'paused') stop(); // a leitura do texto para enquanto o vídeo toca
     v3Cue(ci, fi); v3SetPlaying(true);
     const lines = v3Lines(ci, fi);
-    const done = () => { if (tok !== v3.token) return; v3SetPlaying(false); v3.frozen = v3.tl?.total || 0; v3Tick(); v3.pos = [0, 0]; status('🎬 Fim do vídeo. Toque em ▶ para ver de novo.'); };
+    const done = () => { if (tok !== v3.token) return; v3SetPlaying(false); v3.frozen = v3.tl?.total || 0; v3Tick(); v3.pos = [0, 0]; if (!v3PlayNext()) { v3ShowUi(true); status('🎬 Fim do vídeo. Toque em ▶ para ver de novo.'); } };
     if (usingClaude()) {
       v3.claude = true;
       hooks.v3dLine = id => { if (tok !== v3.token) return; const [, c, f] = id.split(':').map(Number); v3Cue(c, f); };
@@ -5845,7 +5897,10 @@ ${t.text}
       const q = document.createElement('button'); q.type = 'button'; q.className = 'lib-gplay';
       q.textContent = '❓'; q.title = `Gerar questões I-L-E do conteúdo da pasta “${colLeaf(col)}”`; q.setAttribute('aria-label', q.title);
       q.addEventListener('click', e => { e.stopPropagation(); libQuestionsCol(col); });
-      head.append(play, q);
+      const vid = document.createElement('button'); vid.type = 'button'; vid.className = 'lib-gplay';
+      vid.textContent = '🎬'; vid.title = `Vídeos 3D da pasta “${colLeaf(col)}” em sequência (os próximos são gerados enquanto você assiste)`; vid.setAttribute('aria-label', vid.title);
+      vid.addEventListener('click', e => { e.stopPropagation(); const first = scopeDocs.find(d => !d.done) || scopeDocs[0]; hooks.v3ForDoc?.(first, status, { queue: scopeDocs }); });
+      head.append(play, q, vid);
       // 🎓 Na pasta “Provas anteriores”: ler provas e gabaritos e aprender o estilo da banca direto daqui
       if (hooks.pvCol && col === hooks.pvCol()) {
         const info = hooks.pvInfo();
