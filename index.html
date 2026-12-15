@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.50</title>
+  <title>Leitor de Estudo Ativo • Versão 9.51</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -193,13 +193,25 @@
     .v3d-num { font: 800 34px/1 system-ui, sans-serif; color: #3fe0c5; }
     .v3d-tit { font: 800 22px/1.15 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; }
     .v3d-sub { font-size: 13px; opacity: .7; }
-    .v3d-cap { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); width: min(92%, 760px); text-align: center; font: 600 18px/1.4 system-ui, sans-serif; background: rgba(7,18,28,.75); padding: 10px 14px; border-radius: 12px; }
+    .v3d-cap { position: absolute; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92%, 760px); text-align: center; font: 600 18px/1.4 system-ui, sans-serif; background: rgba(7,18,28,.75); padding: 10px 14px; border-radius: 12px; }
     .v3d-cap:empty { display: none; }
-    .v3d-chaps { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; padding: 0 12px; }
+    /* capítulos na lateral esquerda, em coluna, abaixo do título */
+    .v3d-chaps { position: absolute; left: 12px; top: calc(128px + env(safe-area-inset-top)); bottom: calc(150px + env(safe-area-inset-bottom)); width: min(260px, 38vw); display: flex; flex-direction: column; gap: 6px; overflow-y: auto; scrollbar-width: none; pointer-events: auto; }
     .v3d-chaps::-webkit-scrollbar { display: none; }
-    .v3d-chaps button { flex: 0 0 auto; }
-    .v3d-chaps button { font: 600 12px system-ui, sans-serif; color: #bfe9f2; background: rgba(20,50,66,.8); border: 1px solid #1f5a70; border-radius: 999px; padding: 6px 11px; min-height: 32px; }
+    .v3d-chaps button { flex: 0 0 auto; display: flex; gap: 8px; align-items: baseline; text-align: left; font: 600 13px/1.25 system-ui, sans-serif; color: #bfe9f2; background: rgba(20,50,66,.78); border: 1px solid #1f5a70; border-left: 3px solid #1f5a70; border-radius: 10px; padding: 7px 10px; min-height: 34px; }
+    .v3d-chaps button b { color: #3fe0c5; font-weight: 800; }
+    .v3d-chaps button.on b { color: #05202a; }
+    @media (max-width: 600px) { .v3d-chaps { width: auto; max-width: 46vw; } .v3d-chaps button:not(.on) .t { display: none; } }
     .v3d-chaps button.on { background: #3fe0c5; color: #05202a; border-color: #3fe0c5; }
+    .v3d-chaps button:hover:not(.on) { border-left-color: #3fe0c5; }
+    .v3d-prog { position: absolute; left: 14px; right: 14px; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; }
+    .v3d-track { position: relative; flex: 1; height: 8px; border-radius: 99px; background: rgba(191,233,242,.18); cursor: pointer; }
+    .v3d-track::before { content: ''; position: absolute; inset: -10px 0; } /* área de toque maior */
+    .v3d-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 99px; background: #3fe0c5; transition: width .25s linear; }
+    .v3d-mark { position: absolute; top: -3px; width: 2px; height: 14px; background: #eafcff; opacity: .55; border-radius: 1px; }
+    .v3d-time { font: 600 12px system-ui, sans-serif; color: #bfe9f2; min-width: 78px; text-align: right; font-variant-numeric: tabular-nums; }
+    .v3d-chaps button .d { margin-left: auto; padding-left: 8px; font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; }
+    @media (max-width: 600px) { .v3d-chaps button:not(.on) .d { display: none; } }
     .v3d-bar { position: absolute; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 14px; }
     .v3d-bar button, .v3d-close { font-size: 20px; min-width: 48px; min-height: 48px; border-radius: 999px; border: 1px solid #1f5a70; background: rgba(20,50,66,.85); color: #eafcff; }
     .v3d-bar .v3d-play { background: #3fe0c5; color: #05202a; border-color: #3fe0c5; min-width: 64px; }
@@ -652,7 +664,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.50</div>
+      <div class="eyebrow">Estudo com áudio • v9.51</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -2511,7 +2523,8 @@ ${blocos}
     box.replaceChildren(
       el('div', { class: 'toolbar', style: 'margin:6px 0 10px' },
         el('button', { type: 'button', class: 'primary', text: `📝 Refazer todas (${list.length})`, onclick: () => { errosRedo(0); goIle(); } }),
-        el('button', { type: 'button', text: '🎧 Aula dos meus erros', onclick: () => { goIle(); errosAula(0); } })),
+        el('button', { type: 'button', text: '🎧 Aula dos meus erros', onclick: () => { goIle(); errosAula(0); } }),
+        el('button', { type: 'button', text: `🎬 Meus erros em vídeo${list.length > 5 ? ' (5 mais recentes)' : ''}`, onclick: () => hooks.v3Erros?.() })),
       ...[...groups].map(([name, items]) => el('div', { class: 'block' },
         el('h4', { text: `📄 ${name} (${items.length})` }),
         ...items.map(e => {
@@ -2521,6 +2534,7 @@ ${blocos}
             el('p', { class: 'hint', text: `Você marcou ${e.chosen || '—'}${alt(e.q, e.chosen) ? ` (${alt(e.q, e.chosen).slice(0, 60)})` : ''} • Gabarito ${c}${alt(e.q, c) ? `: ${alt(e.q, c).slice(0, 80)}` : ''}` }),
             el('div', { class: 'q-actions' },
               el('button', { type: 'button', text: '↻ Refazer', onclick: () => { ile.lastKind = 'erros'; renderQuestions([{ ...e.q, erroId: e.id, _src: e.docName }]); goIle(); } }),
+              el('button', { type: 'button', text: e.video3d ? '🎬 Ver o caminho' : '🎬 Explicação 3D', title: 'Vídeo curto com o caminho do entendimento desta questão', onclick: () => hooks.v3Erro?.(e.id) }),
               el('button', { type: 'button', text: '🗑 Tirar do caderno', onclick: () => { erroSolved(e.id); errosRender(); } })));
         })))
     );
@@ -4239,7 +4253,7 @@ ${material}
   // A IA transforma o texto em capítulos com cenas 3D (esteira, camadas, rede, escudo, banco de dados);
   // o three.js desenha em tempo real e a narração usa a voz escolhida no app.
   const V3_THREE = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
-  const V3_CENAS = ['fluxo', 'camadas', 'rede', 'escudo', 'banco', 'tempo', 'nuvem', 'conteineres', 'er', 'acid', 'etl', 'olap', 'clean', 'solid', 'bpmn', 'micro', 'git', 'k8s', 'piramide', 'cia', 'cripto', 'oauth'];
+  const V3_CENAS = ['fluxo', 'camadas', 'rede', 'escudo', 'banco', 'tempo', 'nuvem', 'conteineres', 'er', 'acid', 'etl', 'olap', 'clean', 'solid', 'bpmn', 'micro', 'git', 'k8s', 'piramide', 'cia', 'cripto', 'oauth', 'balanca', 'trilha', 'cartao', 'ciclo', 'riscos', 'neural'];
   const v3 = { player: null, script: null, pos: [0, 0], token: 0, playing: false, claude: false, THREE: null };
   // Vídeo explicativo 3D: capítulos com cenas 3D em tempo real (three.js), títulos, legenda e narração.
   // script = { titulo, capitulos: [{ titulo, cena: 'fluxo'|'camadas'|'rede'|'escudo'|'banco', rotulos: [...], falas: [...] }] }
@@ -4611,6 +4625,100 @@ ${material}
         const tl = label('código', { size: 0.26 }); g.add(tl); const tl2 = label('token', { size: 0.26, color: '#7ee081' }); g.add(tl2);
         return { group: g, update(t, k) { const seg = (t * 0.6) % (route.length - 1), i = Math.floor(seg), f = seg - i; tok.position.lerpVectors(pos[route[i]], pos[route[i + 1]], f).setY(1.8 + Math.sin(f * Math.PI) * 1.2); tok.rotation.y = t * 3; const hasTok = i >= 5; tok.material.color.setHex(hasTok ? 0x7ee081 : 0xffe08a); tl.visible = !hasTok && i >= 3; tl2.visible = hasTok; (hasTok ? tl2 : tl).position.copy(tok.position).add(new THREE.Vector3(0, 0.55, 0)); acts.forEach((m, j) => m.scale.setScalar(THREE.MathUtils.lerp(m.scale.x, j === k % 4 ? 1.25 : 1, 0.08))); },
           focus(k) { const p = pos[k % 4]; return { pos: p.clone().multiplyScalar(1.5).setY(4.5), look: p.clone() }; }, overview: { pos: new THREE.Vector3(0, 9, 9), look: new THREE.Vector3(0, 1, 0) } };
+      },
+      // ===== Caderno de erros / comparação =====
+      balanca(rot) { // balança: o prato da resposta certa pesa mais; a errada sobe
+        const g = new THREE.Group();
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 3.2, 20), glossy(0xc9d6df)); post.position.y = 1.6; g.add(post);
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.4, 0.3, 32), glossy(0x1f3b4d)); foot.position.y = 0.15; g.add(foot);
+        const beam = new THREE.Group(); beam.position.y = 3.3; g.add(beam);
+        beam.add(new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 0.25), glossy(0xffb547)));
+        const pans = [-1, 1].map((side, i) => {
+          const hang = new THREE.Group(); hang.position.x = side * 3; beam.add(hang);
+          const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4, 6), glow(0xc9d6df)); rope.position.y = -0.7; hang.add(rope);
+          const pan = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.8, 0.25, 32), glossy(i ? 0x3fe0c5 : 0xff6b8a)); pan.position.y = -1.45; pan.castShadow = true; hang.add(pan);
+          const wt = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), glossy(i ? 0x7ee081 : 0xff9eb0)); wt.position.y = -0.95; hang.add(wt);
+          return { hang, side };
+        });
+        const la = label(rot[0] || 'Sua resposta', { size: 0.34, color: '#ffd6df' }), lb = label(rot[1] || 'Resposta certa', { size: 0.34, color: '#d6ffe8' });
+        g.add(la, lb);
+        const mx = label('✗', { size: 0.9, color: '#ff6b8a', bg: 'rgba(0,0,0,0)' }), mo = label('✓', { size: 0.9, color: '#7ee081', bg: 'rgba(0,0,0,0)' }); g.add(mx, mo);
+        const v = new THREE.Vector3();
+        return { group: g, update(t, k) {
+            beam.rotation.z = THREE.MathUtils.lerp(beam.rotation.z, k >= 1 ? -0.28 : Math.sin(t * 1.5) * 0.12, 0.04);
+            pans.forEach(p => p.hang.rotation.z = -beam.rotation.z);
+            pans[0].hang.getWorldPosition(v); la.position.set(v.x, v.y - 2.4 - 0.2, 0.9); mx.position.set(v.x, v.y + 0.5, 0.5); mx.visible = k >= 1;
+            pans[1].hang.getWorldPosition(v); lb.position.set(v.x, v.y - 2.4 - 0.2, 0.9); mo.position.set(v.x, v.y + 0.5, 0.5); mo.visible = k >= 1; },
+          focus(k) { const x = k % 2 ? 3 : -3; return { pos: new THREE.Vector3(x * 0.6, 3.4, 9), look: new THREE.Vector3(x * 0.7, 1.8, 0) }; }, overview: { pos: new THREE.Vector3(0, 3.5, 12), look: new THREE.Vector3(0, 2, 0) } };
+      },
+      trilha(rot) { // trilha em degraus: enunciado → pista → regra → resposta; o marcador sobe a cada frase
+        const g = new THREE.Group(), n = Math.max(2, Math.min(6, rot.length)), steps = [];
+        for (let i = 0; i < n; i++) {
+          const m = new THREE.Mesh(rounded(2.2, 0.5 + i * 0.55, 1.8, 0.12), glossy(PAL[i % PAL.length])); m.position.set(-((n - 1) * 2.3) / 2 + i * 2.3, (0.5 + i * 0.55) / 2, 0); m.castShadow = true; g.add(m);
+          const l = label(rot[i] || `Passo ${i + 1}`, { size: 0.32 }); l.position.set(m.position.x, 0.5 + i * 0.55 + 0.8, 0); g.add(l);
+          steps.push(m);
+        }
+        const top = steps[n - 1].position, trophy = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.18, 0.6, 24), glossy(0xffe08a)); trophy.position.set(top.x + 0.7, 0.5 + (n - 1) * 0.55 + 0.4, 0.5); g.add(trophy);
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 24), glow(0xfff2a8)); g.add(ball);
+        const want = new THREE.Vector3();
+        return { group: g, update(t, k) { const i = Math.min(k, n - 1), s = steps[i].position; want.set(s.x, 0.5 + i * 0.55 + 0.32 + Math.abs(Math.sin(t * 3)) * 0.3, 0.3); ball.position.lerp(want, 0.08); trophy.rotation.y = t * 2; steps.forEach((m, j) => { m.material.emissive = new THREE.Color(j <= i ? PAL[j % PAL.length] : 0); m.material.emissiveIntensity = j === i ? 0.45 : 0.15; }); },
+          focus(k) { const s = steps[Math.min(k, n - 1)].position; return { pos: new THREE.Vector3(s.x + 1, s.y + 3.4, 8.5), look: new THREE.Vector3(s.x * 0.8, s.y * 2, 0) }; }, overview: { pos: new THREE.Vector3(0, 4.5, 6 + n * 1.4), look: new THREE.Vector3(0, 1.4, 0) } };
+      },
+      cartao(rot) { // cartão de fixação: a regra em destaque e o gabarito
+        const g = new THREE.Group();
+        const card = new THREE.Mesh(rounded(6, 3.6, 0.18, 0.3), glossy(0xf4efe3)); card.position.y = 2.6; card.castShadow = true; g.add(card);
+        const rule = label(rot[0] || 'Regra', { size: 0.3, color: '#1b2a36', bg: 'rgba(244,239,227,1)' }); rule.position.set(0, 2.9, 0.3); g.add(rule);
+        const badge = label(rot[1] || '', { size: 0.5, color: '#05202a', bg: 'rgba(63,224,197,1)' }); badge.position.set(0, 1.35, 0.3); badge.visible = !!rot[1]; g.add(badge);
+        const sp = []; for (let i = 0; i < 24; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), glow(PAL[i % PAL.length])); g.add(s); sp.push({ s, a: i / 24 * 6.28, r: 3.6 + (i % 3) * 0.3 }); }
+        return { group: g, update(t) { card.rotation.y = Math.sin(t * 0.6) * 0.15; card.position.y = 2.6 + Math.sin(t) * 0.08; sp.forEach(o => o.s.position.set(Math.cos(o.a + t * 0.4) * o.r, 2.6 + Math.sin(o.a * 3 + t) * 1.6, Math.sin(o.a + t * 0.4) * 1.2 - 1)); },
+          focus() { return this.overview; }, overview: { pos: new THREE.Vector3(0, 2.8, 10), look: new THREE.Vector3(0, 2.4, 0) } };
+      },
+      // ===== Só Analista =====
+      ciclo(rot) { // ciclo: Scrum, PDCA, ITIL, DevOps — estações num anel e o marcador dando voltas
+        const g = new THREE.Group(), n = Math.max(3, Math.min(8, rot.length)), R = 3.4, st = [];
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.12, 16, 96), glass(0x7fe9ff)); ring.rotation.x = Math.PI / 2; ring.position.y = 1; g.add(ring);
+        for (let i = 0; i < n; i++) {
+          const a = -Math.PI / 2 + i / n * Math.PI * 2, p = new THREE.Vector3(Math.cos(a) * R, 1, Math.sin(a) * R);
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.5, 32), glossy(PAL[i % PAL.length])); m.position.copy(p); m.castShadow = true; g.add(m);
+          const l = label(rot[i] || `Etapa ${i + 1}`, { size: 0.32 }); l.position.set(p.x * 1.32, 2, p.z * 1.32); g.add(l);
+          st.push({ m, a, p });
+        }
+        const arrows = []; for (let i = 0; i < n; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.4, 12), glow(0x3fe0c5)); g.add(c); arrows.push(c); }
+        const mk = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 20), glow(0xfff2a8)); g.add(mk);
+        let ang = -Math.PI / 2;
+        return { group: g, update(t, k) { const i = k % n, want = st[i].a; let d = ((want - ang) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI; ang += d * 0.05 + 0.002; mk.position.set(Math.cos(ang) * R, 1.6, Math.sin(ang) * R);
+            arrows.forEach((c, j) => { const a = st[j].a + Math.PI / n; c.position.set(Math.cos(a) * R, 1, Math.sin(a) * R); c.lookAt(Math.cos(a + 0.05) * R, 1, Math.sin(a + 0.05) * R); c.rotateX(Math.PI / 2); });
+            st.forEach((o, j) => o.m.scale.setScalar(THREE.MathUtils.lerp(o.m.scale.x, j === i ? 1.35 : 1, 0.08))); },
+          focus(k) { const p = st[k % n].p; return { pos: p.clone().multiplyScalar(2.6).setY(5.5), look: p.clone().multiplyScalar(0.6).setY(1) }; }, overview: { pos: new THREE.Vector3(0, 9, 7), look: new THREE.Vector3(0, 0.6, 0) } };
+      },
+      riscos(rot) { // mapa de calor: probabilidade × impacto; cada risco fica na sua célula
+        const g = new THREE.Group(), N = 5, cs = 1.1, x0 = -(N - 1) * cs / 2, cells = [];
+        const heat = v => new THREE.Color().setHSL(0.33 * (1 - v), 0.75, 0.5);
+        for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const m = new THREE.Mesh(new THREE.BoxGeometry(cs * 0.94, 0.25, cs * 0.94), glossy(heat((i + j) / (2 * N - 2)))); m.position.set(x0 + i * cs, 0.15, -x0 - j * cs); m.receiveShadow = true; g.add(m); cells.push(m); }
+        const ax1 = label('Impacto →', { size: 0.32, color: '#bfe9f2' }); ax1.position.set(0, 0.4, -x0 + 1.2); g.add(ax1);
+        const ax2 = label('Probabilidade →', { size: 0.32, color: '#bfe9f2' }); ax2.position.set(x0 - 1.6, 0.4, 0); g.add(ax2);
+        const n = Math.max(1, Math.min(6, rot.length)), spots = [[4, 4], [3, 1], [1, 3], [2, 2], [0, 4], [4, 0]], rs = [];
+        for (let r = 0; r < n; r++) {
+          const [i, j] = spots[r], p = new THREE.Vector3(x0 + i * cs, 0.75, -x0 - j * cs);
+          const s = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 20), glossy(0xffffff)); s.position.copy(p); s.castShadow = true; g.add(s);
+          const l = label(rot[r], { size: 0.28 }); l.position.set(p.x, 1.6, p.z); g.add(l); rs.push({ s, p });
+        }
+        return { group: g, update(t, k) { rs.forEach((o, r) => { const on = r === k % n; o.s.position.y = 0.75 + (on ? 0.35 + Math.abs(Math.sin(t * 3)) * 0.3 : 0); o.s.scale.setScalar(on ? 1.3 : 1); }); },
+          focus(k) { const p = rs[k % n].p; return { pos: new THREE.Vector3(p.x * 0.5 + 1, 6, p.z * 0.5 + 7.5), look: p.clone().multiplyScalar(0.6) }; }, overview: { pos: new THREE.Vector3(0, 8, 7), look: new THREE.Vector3(0, 0, 0) } };
+      },
+      neural(rot) { // rede neural: camadas de neurônios acendendo da entrada até a saída (ML, LLM, IA generativa)
+        const g = new THREE.Group(), n = Math.max(3, Math.min(5, rot.length)), gap = 2.6, x0 = -(n - 1) * gap / 2, layers = [];
+        for (let i = 0; i < n; i++) {
+          const cnt = i === 0 || i === n - 1 ? 3 : 5, ns = [];
+          for (let j = 0; j < cnt; j++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 20), new THREE.MeshPhysicalMaterial({ color: PAL[i % PAL.length], roughness: 0.25, clearcoat: 1, emissive: PAL[i % PAL.length], emissiveIntensity: 0 })); s.position.set(x0 + i * gap, 0.9 + (j - (cnt - 1) / 2) * 0.9 + 1.4, 0); s.castShadow = true; g.add(s); ns.push(s); }
+          const l = label(rot[i] || ['Entrada', 'Oculta', 'Saída'][Math.min(i, 2)], { size: 0.32 }); l.position.set(x0 + i * gap, 0.9 + (cnt / 2) * 0.9 + 1.8, 0); g.add(l);
+          layers.push(ns);
+        }
+        const pts = [];
+        for (let i = 0; i < n - 1; i++) for (const a of layers[i]) for (const b of layers[i + 1]) pts.push(a.position, b.position);
+        g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x2c8fb0, transparent: true, opacity: 0.45 })));
+        return { group: g, update(t, k) { const wave = (t * 0.9) % (n + 1); layers.forEach((ns, i) => ns.forEach((s, j) => { const on = Math.abs(wave - i) < 0.6; s.material.emissiveIntensity = on ? 0.9 : (i === k % n ? 0.35 : 0.05); s.scale.setScalar(on ? 1.2 : 1); })); },
+          focus(k) { const x = x0 + (k % n) * gap; return { pos: new THREE.Vector3(x * 0.6 + 1, 3.6, 9.5), look: new THREE.Vector3(x * 0.7, 2.3, 0) }; }, overview: { pos: new THREE.Vector3(0, 3.6, 7 + n * 1.3), look: new THREE.Vector3(0, 2.2, 0) } };
       }
     };
 
@@ -4620,7 +4728,7 @@ ${material}
       <div class="v3d-cap"></div><div class="v3d-chaps"></div>`;
     host.appendChild(ui);
     const card = ui.querySelector('.v3d-card'), cap = ui.querySelector('.v3d-cap'), chapsEl = ui.querySelector('.v3d-chaps');
-    script.capitulos.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = c.titulo; b.onclick = () => opts.onChapter?.(i); chapsEl.appendChild(b); });
+    script.capitulos.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.title = c.titulo; b.append(Object.assign(document.createElement('b'), { textContent: String(i + 1).padStart(2, '0') }), Object.assign(document.createElement('span'), { className: 't', textContent: c.titulo })); b.onclick = () => opts.onChapter?.(i); chapsEl.appendChild(b); });
 
     let cur = null, ci = -1, fi = 0, tStart = performance.now(), camPos = new THREE.Vector3(0, 8, 16), camLook = new THREE.Vector3(0, 1, 0), target = null, alive = true;
     function build(i) {
@@ -4631,7 +4739,7 @@ ${material}
       card.querySelector('.v3d-tit').textContent = c.titulo || '';
       card.querySelector('.v3d-sub').textContent = script.titulo || '';
       card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
-      [...chapsEl.children].forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.scrollIntoView?.({ inline: 'center', block: 'nearest' }); });
+      [...chapsEl.children].forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); });
       camPos.copy(cur.overview.pos).add(new THREE.Vector3(4, 3, 4)); camLook.copy(cur.overview.look);
     }
     // mostra o capítulo i, fala f (a narração de fora chama isto quando começa cada frase)
@@ -4691,7 +4799,12 @@ ${material}
   • "piramide" = pirâmide de testes, TDD, estratégias de teste (da BASE para o topo: unitários, integração, ponta a ponta);
   • "cia" = tríade confidencialidade, integridade e disponibilidade (3 rótulos; pode juntar até 3 ameaças depois);
   • "cripto" = criptografia, chave simétrica/assimétrica, hash, assinatura e certificado digital (1º = remetente, os do meio = conceitos, último = destinatário);
-  • "oauth" = autenticação e autorização, OAuth2, OIDC, SAML, SSO, Keycloak (rótulos: usuário, aplicação, servidor de identidade, API).
+  • "oauth" = autenticação e autorização, OAuth2, OIDC, SAML, SSO, Keycloak (rótulos: usuário, aplicação, servidor de identidade, API);
+  • "balanca" = comparação entre duas coisas, X versus Y, regra versus exceção (exatamente 2 rótulos);
+  • "trilha" = passo a passo de raciocínio, roteiro de solução, etapas em ordem crescente;
+  • "ciclo" = ciclos que se repetem: Scrum, PDCA, ITIL, ciclo de vida, DevOps (rótulos = etapas na ordem);
+  • "riscos" = gestão de riscos, matriz probabilidade × impacto, ISO 31000/27005 (rótulos = riscos, do mais grave ao menos grave);
+  • "neural" = inteligência artificial, machine learning, redes neurais, LLM e IA generativa (rótulos = camadas ou etapas, da entrada à saída).
   Varie as cenas quando o conteúdo permitir.
 - "rotulos": 2 a 6 nomes CURTOS (no máximo 3 palavras), na mesma ordem em que a narração fala deles. Em "escudo", o 1º é o que é protegido e os outros são as ameaças. Em "rede", "nuvem" e "conteineres", o 1º é o centro (servidor, nuvem ou host).
 - "falas": 3 a 5 frases curtas (até 25 palavras), em português do Brasil, didáticas, como um professor narrando. A 1ª apresenta o capítulo; da 2ª em diante, cada frase explica um rótulo, na ordem.
@@ -4703,6 +4816,9 @@ MATERIAL:
 """
 ${String(text).slice(0, 26000)}
 """`, 'Roteirizando o vídeo 3D…', { expect: 3500 });
+    return v3Clean(data, title, say);
+  }
+  function v3Clean(data, title, say) {
     const caps = (data?.capitulos || []).filter(c => c && (c.falas || []).length).slice(0, 7).map(c => ({
       titulo: String(c.titulo || '').slice(0, 60), cena: V3_CENAS.includes(c.cena) ? c.cena : 'fluxo',
       rotulos: (c.rotulos || []).map(r => String(r).slice(0, 28)).filter(Boolean).slice(0, 6),
@@ -4711,6 +4827,45 @@ ${String(text).slice(0, 26000)}
     if (!caps.length) { say?.('A IA não conseguiu montar o roteiro agora. Tente de novo em instantes.', true); return null; }
     return { titulo: String(data.titulo || title || '').slice(0, 70), capitulos: caps };
   }
+  // ---------- 🎬 Caderno de erros: o caminho do entendimento de cada questão errada ----------
+  const v3Alt = (q, l) => (q.alternativas || []).find(a => String(a.letra || '').trim().toUpperCase().charAt(0) === l)?.texto || '';
+  async function v3ErroScript(e) {
+    const q = e.q, c = String(q.correta || '').trim().toUpperCase().charAt(0), m = String(e.chosen || '').trim().toUpperCase().charAt(0);
+    const temas = V3_CENAS.filter(x => !['balanca', 'trilha', 'cartao'].includes(x));
+    const data = await ask(`Crie um VÍDEO CURTO (cerca de 1 minuto) que mostre o CAMINHO DO ENTENDIMENTO de uma questão de concurso que o aluno ERROU. Tom de professor paciente, em português do Brasil, frases curtas (até 22 palavras).
+Faça EXATAMENTE 4 capítulos, nesta ordem:
+1) "O que a questão pede": "cena" = a que melhor desenha o ASSUNTO, escolhida entre ${JSON.stringify(temas)}; "rotulos" = 2 a 5 conceitos-chave curtos; "falas" = 2 ou 3 (o que a questão pede e a palavra-chave do enunciado).
+2) "Onde está a pegadinha": "cena" = "balanca"; "rotulos" = [resumo da alternativa que o aluno marcou em até 4 palavras, resumo da alternativa certa em até 4 palavras]; "falas" = 3 (apresenta a dúvida; por que a marcada engana; por que a certa vence).
+3) "O caminho até a resposta": "cena" = "trilha"; "rotulos" = 3 a 5 passos curtos do raciocínio (ex.: Enunciado, Pista, Regra, Resposta); "falas" = 1 de introdução + 1 por passo, na ordem.
+4) "Para não errar mais": "cena" = "cartao"; "rotulos" = [a regra em até 10 palavras, "Gabarito ${c || '?'}"]; "falas" = 1 ou 2.
+Seja fiel à questão e ao gabarito. Não invente norma ou número que não esteja na questão ou na explicação.
+Responda APENAS com JSON válido: {"titulo":"","capitulos":[{"titulo":"","cena":"","rotulos":[""],"falas":[""]}]}
+
+QUESTÃO: ${String(q.enunciado || '').slice(0, 2500)}
+ALTERNATIVAS:
+${(q.alternativas || []).map(a => `${a.letra}) ${a.texto}`).join('\n').slice(0, 2500)}
+O ALUNO MARCOU: ${m || '—'}${m ? `) ${v3Alt(q, m)}` : ''}
+GABARITO: ${c}) ${v3Alt(q, c)}
+${q.localizar?.explicacao ? `EXPLICAÇÃO: ${String(q.localizar.explicacao).slice(0, 1200)}` : ''}${(q.eliminar || []).length ? `\nPOR QUE AS OUTRAS ESTÃO ERRADAS: ${(q.eliminar || []).map(x => `${x.letra}) ${x.motivo}`).join(' | ').slice(0, 1200)}` : ''}`, 'Roteirizando o vídeo da questão…', { expect: 2500 });
+    return v3Clean(data, 'Questão do caderno de erros');
+  }
+  async function v3ErroGet(id, say) {
+    let e = loadErros().find(x => x.id === id); if (!e) return null;
+    if (e.video3d?.capitulos?.length) return e.video3d;
+    say?.('🎬 Roteirizando o vídeo desta questão… (uns 30 segundos)');
+    const sc = await v3ErroScript(e); if (!sc) { say?.('A IA não conseguiu montar o vídeo agora. Tente de novo em instantes.', true); return null; }
+    const list = loadErros(), it = list.find(x => x.id === id); if (it) { it.video3d = sc; saveErros(list); }
+    return sc;
+  }
+  hooks.v3Erro = async id => { const sc = await v3ErroGet(id, status); if (sc) v3Open(sc); };
+  // Playlist: os erros mais recentes, um depois do outro (no máximo 5 por vez)
+  hooks.v3Erros = async () => {
+    const ids = loadErros().slice(-5).reverse().map(e => e.id), all = [];
+    for (const [i, id] of ids.entries()) { status(`🎬 Preparando a questão ${i + 1} de ${ids.length}…`); const sc = await v3ErroGet(id); if (sc) sc.capitulos.forEach(c => all.push({ ...c, titulo: `Q${i + 1} · ${c.titulo}` })); }
+    if (!all.length) { status('Não consegui montar os vídeos agora. Tente de novo em instantes.', true); return; }
+    status(`🎬 ${ids.length} ${ids.length === 1 ? 'questão' : 'questões'} em vídeo. Tocando…`);
+    v3Open({ titulo: 'Revisão dos meus erros', capitulos: all });
+  };
   // Cria (ou reabre) o vídeo de um arquivo da biblioteca
   async function v3ForDoc(doc, say, { remake = false } = {}) {
     if (!doc) { say?.('Abra um arquivo primeiro.', true); return; }
@@ -4734,10 +4889,13 @@ ${String(text).slice(0, 26000)}
 
   async function v3Open(script) {
     v3Close();
+    const openTok = (v3.openTok = (v3.openTok || 0) + 1);
     if (!v3.THREE) {
       try { v3.THREE = await import(V3_THREE); }
       catch (_) { status('Não consegui carregar o 3D (precisa de internet na primeira vez).', true); return; }
     }
+    if (openTok !== v3.openTok) return; // outro vídeo foi pedido enquanto o 3D carregava
+    document.querySelectorAll('.v3d').forEach(x => x.remove());
     const wrap = el('div', { class: 'v3d', role: 'dialog', 'aria-label': 'Vídeo explicativo 3D' });
     const stage = el('div', { class: 'v3d-stage' });
     const bar = el('div', { class: 'v3d-bar' });
@@ -4746,7 +4904,14 @@ ${String(text).slice(0, 26000)}
     const bNext = el('button', { type: 'button', text: '⏭', title: 'Próximo capítulo', 'aria-label': 'Próximo capítulo' });
     const bClose = el('button', { type: 'button', class: 'v3d-close', text: '✕', title: 'Fechar o vídeo', 'aria-label': 'Fechar o vídeo' });
     bar.append(bPrev, bPlay, bNext);
-    wrap.append(stage, bar, bClose);
+    // barra de progresso: tempo decorrido / total, marcas dos capítulos e toque para pular
+    v3.tl = v3Timeline(script);
+    const prog = el('div', { class: 'v3d-prog' }), track = el('div', { class: 'v3d-track', role: 'slider', 'aria-label': 'Progresso do vídeo' }), fill = el('div', { class: 'v3d-fill' }), time = el('span', { class: 'v3d-time' });
+    track.append(fill);
+    script.capitulos.forEach((c, ci) => { const it = v3.tl.items.find(x => x.c === ci); if (ci && it) { const m = el('i', { class: 'v3d-mark' }); m.style.left = `${it.start / v3.tl.total * 100}%`; track.append(m); } });
+    track.addEventListener('click', ev => { const r = track.getBoundingClientRect(), t = (ev.clientX - r.left) / r.width * v3.tl.total; const it = [...v3.tl.items].reverse().find(x => x.start <= t) || v3.tl.items[0]; if (it) v3Narrate(it.c, it.f); });
+    prog.append(track, time);
+    wrap.append(stage, prog, bar, bClose);
     document.body.append(wrap);
     document.documentElement.classList.add('v3d-open');
     v3.script = script;
@@ -4757,10 +4922,38 @@ ${String(text).slice(0, 26000)}
     bNext.onclick = () => { if (v3.pos[0] + 1 < script.capitulos.length) v3Narrate(v3.pos[0] + 1, 0); };
     bPlay.onclick = () => (v3.playing ? v3Pause() : v3Narrate(...v3.pos));
     bClose.onclick = v3Close;
-    v3.ui = { bPlay };
+    v3.ui = { bPlay, fill, time };
+    // duração de cada capítulo ao lado do nome
+    wrap.querySelectorAll('.v3d-chaps button').forEach((b, ci) => { const d = v3.tl.items.filter(x => x.c === ci).reduce((a, x) => a + x.dur, 0); b.append(el('small', { class: 'd', text: v3Fmt(d) })); });
+    clearInterval(v3.timer); v3.timer = setInterval(v3Tick, 250);
     v3Narrate(0, 0);
   }
-  function v3SetPlaying(on) { v3.playing = on; if (v3.ui) { v3.ui.bPlay.textContent = on ? 'Ⅱ' : '▶'; v3.ui.bPlay.title = on ? 'Pausar' : 'Continuar'; v3.ui.bPlay.setAttribute('aria-label', v3.ui.bPlay.title); } }
+  // ---------- ⏱ progressão do tempo: duração estimada de cada frase pela velocidade da voz ----------
+  const v3Fmt = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+  function v3Timeline(script) {
+    const rate = Number(els.speedRange.value) || 1, tl = []; let at = 0;
+    script.capitulos.forEach((c, ci) => (c.falas || []).forEach((t, fi) => { const dur = (0.6 + String(t).length / 14.5) / rate; tl.push({ c: ci, f: fi, start: at, dur }); at += dur; }));
+    return { items: tl, total: at };
+  }
+  function v3Cue(c, f) {
+    v3.pos = [c, f]; v3.player?.cue(c, f);
+    const it = v3.tl?.items.find(x => x.c === c && x.f === f);
+    v3.base = it ? it.start : 0; v3.dur = it ? it.dur : 0; v3.cueAt = performance.now(); v3.frozen = null;
+    v3Tick();
+  }
+  function v3Now() {
+    if (!v3.tl) return 0;
+    if (v3.frozen != null) return v3.frozen;
+    return v3.base + (v3.playing ? Math.min(v3.dur, (performance.now() - (v3.cueAt || performance.now())) / 1000) : 0);
+  }
+  function v3Tick() {
+    const ui = v3.ui; if (!ui?.fill || !v3.tl) return;
+    const t = v3Now(), tot = v3.tl.total || 1;
+    ui.fill.style.width = `${Math.min(100, t / tot * 100)}%`;
+    ui.time.textContent = `${v3Fmt(t)} / ${v3Fmt(tot)}`;
+  }
+  function v3SetPlaying(on) {
+    if (!on && v3.playing) v3.frozen = v3Now(); v3.playing = on; if (v3.ui) { v3.ui.bPlay.textContent = on ? 'Ⅱ' : '▶'; v3.ui.bPlay.title = on ? 'Pausar' : 'Continuar'; v3.ui.bPlay.setAttribute('aria-label', v3.ui.bPlay.title); } }
   function v3Silence() {
     if (v3.claude && ct.t) { try { ct.t.stop(); } catch (_) {} }
     v3.claude = false;
@@ -4769,7 +4962,7 @@ ${String(text).slice(0, 26000)}
   function v3Pause() { v3.token++; v3Silence(); v3SetPlaying(false); }
   function v3Close() {
     v3.token++; v3Silence(); hooks.v3dLine = null;
-    v3.player?.stop(); v3.player = null; v3.ui = null; v3.playing = false;
+    v3.player?.stop(); v3.player = null; v3.ui = null; v3.playing = false; clearInterval(v3.timer); v3.tl = null;
     document.querySelector('.v3d')?.remove();
     document.documentElement.classList.remove('v3d-open');
   }
@@ -4783,12 +4976,12 @@ ${String(text).slice(0, 26000)}
     v3Silence();
     const tok = ++v3.token;
     if (state.mode === 'playing' || state.mode === 'paused') stop(); // a leitura do texto para enquanto o vídeo toca
-    v3.pos = [ci, fi]; v3.player.cue(ci, fi); v3SetPlaying(true);
+    v3Cue(ci, fi); v3SetPlaying(true);
     const lines = v3Lines(ci, fi);
-    const done = () => { if (tok !== v3.token) return; v3SetPlaying(false); v3.pos = [0, 0]; status('🎬 Fim do vídeo. Toque em ▶ para ver de novo.'); };
+    const done = () => { if (tok !== v3.token) return; v3SetPlaying(false); v3.frozen = v3.tl?.total || 0; v3Tick(); v3.pos = [0, 0]; status('🎬 Fim do vídeo. Toque em ▶ para ver de novo.'); };
     if (usingClaude()) {
       v3.claude = true;
-      hooks.v3dLine = id => { if (tok !== v3.token) return; const [, c, f] = id.split(':').map(Number); v3.pos = [c, f]; v3.player?.cue(c, f); };
+      hooks.v3dLine = id => { if (tok !== v3.token) return; const [, c, f] = id.split(':').map(Number); v3Cue(c, f); };
       const voice = els.voiceSelect.value.slice(7) || 'buttery';
       let p;
       try { p = ct.t.speak(lines.map(l => ({ text: hooks.speakable ? hooks.speakable(l.text) : l.text, id: `v3d:${l.c}:${l.f}`, voice, rate: ctRate(), language: 'pt-BR' }))); }
@@ -4802,7 +4995,7 @@ ${String(text).slice(0, 26000)}
   async function v3System(ci, fi, tok, done) {
     for (const l of v3Lines(ci, fi)) {
       if (tok !== v3.token) return;
-      v3.pos = [l.c, l.f]; v3.player?.cue(l.c, l.f);
+      v3Cue(l.c, l.f);
       await new Promise(res => {
         if (!hasSpeech) { setTimeout(res, 1200 + l.text.length * 55); return; }
         const u = new SpeechSynthesisUtterance(hooks.speakable ? hooks.speakable(l.text) : l.text);
