@@ -17,7 +17,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Leitor Ativo">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Leitor de Estudo Ativo • Versão 9.49</title>
+  <title>Leitor de Estudo Ativo • Versão 9.50</title>
   <!-- PDF.js (módulo moderno) é carregado somente ao abrir PDFs. Biblioteca e worker usam a mesma versão. -->
   <style>
     :root {
@@ -195,7 +195,9 @@
     .v3d-sub { font-size: 13px; opacity: .7; }
     .v3d-cap { position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); width: min(92%, 760px); text-align: center; font: 600 18px/1.4 system-ui, sans-serif; background: rgba(7,18,28,.75); padding: 10px 14px; border-radius: 12px; }
     .v3d-cap:empty { display: none; }
-    .v3d-chaps { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; pointer-events: auto; padding: 0 8px; }
+    .v3d-chaps { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; padding: 0 12px; }
+    .v3d-chaps::-webkit-scrollbar { display: none; }
+    .v3d-chaps button { flex: 0 0 auto; }
     .v3d-chaps button { font: 600 12px system-ui, sans-serif; color: #bfe9f2; background: rgba(20,50,66,.8); border: 1px solid #1f5a70; border-radius: 999px; padding: 6px 11px; min-height: 32px; }
     .v3d-chaps button.on { background: #3fe0c5; color: #05202a; border-color: #3fe0c5; }
     .v3d-bar { position: absolute; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 14px; }
@@ -650,7 +652,7 @@
 <main>
   <header class="header">
     <div>
-      <div class="eyebrow">Estudo com áudio • v9.49</div>
+      <div class="eyebrow">Estudo com áudio • v9.50</div>
       <h1>Leitor de Estudo Ativo</h1>
       <p class="subtitle">Ouça, acompanhe a frase em destaque e retome de onde quiser.</p>
     </div>
@@ -4237,7 +4239,7 @@ ${material}
   // A IA transforma o texto em capítulos com cenas 3D (esteira, camadas, rede, escudo, banco de dados);
   // o three.js desenha em tempo real e a narração usa a voz escolhida no app.
   const V3_THREE = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
-  const V3_CENAS = ['fluxo', 'camadas', 'rede', 'escudo', 'banco', 'tempo', 'nuvem', 'conteineres'];
+  const V3_CENAS = ['fluxo', 'camadas', 'rede', 'escudo', 'banco', 'tempo', 'nuvem', 'conteineres', 'er', 'acid', 'etl', 'olap', 'clean', 'solid', 'bpmn', 'micro', 'git', 'k8s', 'piramide', 'cia', 'cripto', 'oauth'];
   const v3 = { player: null, script: null, pos: [0, 0], token: 0, playing: false, claude: false, THREE: null };
   // Vídeo explicativo 3D: capítulos com cenas 3D em tempo real (three.js), títulos, legenda e narração.
   // script = { titulo, capitulos: [{ titulo, cena: 'fluxo'|'camadas'|'rede'|'escudo'|'banco', rotulos: [...], falas: [...] }] }
@@ -4286,7 +4288,7 @@ ${material}
       g.fillStyle = color; g.textBaseline = 'top';
       lines.forEach((l, i) => g.fillText(l, 30, 20 + i * fs * 1.2));
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false })); sp.renderOrder = 10; // nomes sempre visíveis, por cima dos objetos
       sp.scale.set(size * w / fs, size * h / fs, 1); return sp;
     }
     function wrap(g, t, max) { const out = []; let cur = ''; for (const w of t.split(/\s+/)) { const tt = cur ? cur + ' ' + w : w; if (g.measureText(tt).width > max && cur) { out.push(cur); cur = w; } else cur = tt; } if (cur) out.push(cur); return out.slice(0, 3); }
@@ -4393,6 +4395,222 @@ ${material}
         }
         return { group: g, update(t, k) { boxes.forEach((o, i) => { const on = i + 1 === k % n, h = o.m.userData.home; o.m.position.x = THREE.MathUtils.lerp(o.m.position.x, h.x, 0.06); o.m.position.y = THREE.MathUtils.lerp(o.m.position.y, h.y + (on ? 0.35 + Math.sin(t * 3) * 0.08 : 0), 0.06); o.l.position.set(o.m.position.x, o.m.position.y + 0.95, 0.7); }); },
           focus(k) { const i = k % n; if (!i || !boxes[i - 1]) return this.overview; const p = boxes[i - 1].m.userData.home; return { pos: new THREE.Vector3(p.x + 2, p.y + 2.5, 5.5), look: p.clone() }; }, overview: { pos: new THREE.Vector3(5, 6, 9), look: new THREE.Vector3(0, 1.5, 0) } };
+      },
+      // ===== Banco de Dados =====
+      er(rot) { // tabelas relacionadas: chave primária → chave estrangeira, com o JOIN juntando as linhas
+        const g = new THREE.Group(), n = Math.max(2, Math.min(4, rot.length)), gap = 4, x0 = -(n - 1) * gap / 2, tabs = [];
+        for (let i = 0; i < n; i++) {
+          const t = new THREE.Group(), x = x0 + i * gap;
+          const head = new THREE.Mesh(rounded(2.4, 0.5, 0.5, 0.1), glossy(PAL[i % PAL.length])); head.position.y = 2.6; head.castShadow = true; t.add(head);
+          for (let r = 0; r < 4; r++) { const row = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.36, 0.4), glossy(r === 0 ? 0xffe08a : 0xdfeaf2)); row.position.y = 2.05 - r * 0.42; row.castShadow = true; t.add(row); }
+          t.position.x = x; g.add(t); tabs.push(t);
+          const l = label(rot[i] || `Tabela ${i + 1}`, { size: 0.38 }); l.position.set(x, 3.45, 0); g.add(l);
+        }
+        const links = [];
+        for (let i = 0; i < n - 1; i++) {
+          const a = new THREE.Vector3(x0 + i * gap + 1.2, 2.05, 0), b = new THREE.Vector3(x0 + (i + 1) * gap - 1.2, 1.63, 0);
+          const curve = new THREE.QuadraticBezierCurve3(a, new THREE.Vector3((a.x + b.x) / 2, 0.6, 0.8), b);
+          g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 30, 0.05, 8), glow(0x7fe9ff)));
+          const k1 = label('PK', { size: 0.26, color: '#ffe08a' }); k1.position.copy(a).add(new THREE.Vector3(-0.3, 0.35, 0.3)); g.add(k1);
+          const k2 = label('FK', { size: 0.26, color: '#7fe9ff' }); k2.position.copy(b).add(new THREE.Vector3(0.3, 0.35, 0.3)); g.add(k2);
+          const p = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 12), glow(0xfff2a8)); g.add(p); links.push({ curve, p });
+        }
+        return { group: g, update(t, k) { links.forEach((o, i) => o.p.position.copy(o.curve.getPointAt((t * 0.4 + i * 0.3) % 1))); tabs.forEach((tb, i) => { const on = i === k % n; tb.position.y = THREE.MathUtils.lerp(tb.position.y, on ? 0.3 : 0, 0.08); tb.rotation.y = on ? Math.sin(t * 1.5) * 0.2 : 0; }); },
+          focus(k) { const x = x0 + (k % n) * gap; return { pos: new THREE.Vector3(x + 1.5, 3.5, 6), look: new THREE.Vector3(x, 1.8, 0) }; }, overview: { pos: new THREE.Vector3(0, 4.5, 8 + n * 1.5), look: new THREE.Vector3(0, 1.6, 0) } };
+      },
+      acid(rot) { // transação: dois pedidos disputam o mesmo registro; o cadeado deixa um de cada vez (commit / rollback)
+        const g = new THREE.Group();
+        const rec = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.7, 48), glossy(0x4aa8ff)); rec.position.y = 2.4; rec.castShadow = true; g.add(rec);
+        const rl = label(rot[0] || 'Registro', { size: 0.4 }); rl.position.set(0, 3.5, 0); g.add(rl);
+        const lock = new THREE.Group(), body = new THREE.Mesh(rounded(0.7, 0.55, 0.3, 0.08), glossy(0xffb547)), shackle = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.07, 10, 24, Math.PI), glossy(0xc9d6df));
+        shackle.position.y = 0.28; lock.add(body, shackle); lock.position.set(0, 2.4, 1.1); g.add(lock);
+        const plat = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.25, 48), glossy(0x1f3b4d)); plat.position.y = 1.85; g.add(plat);
+        const pillars = [];
+        for (let i = 0; i < 4; i++) {
+          const a = i * Math.PI / 2 + Math.PI / 4, p = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.7, 20), glossy(PAL[(i + 1) % PAL.length]));
+          p.position.set(Math.cos(a) * 1.9, 0.9, Math.sin(a) * 1.9); p.castShadow = true; g.add(p); pillars.push(p);
+          const l = label(rot[i + 1] || ['Atomicidade', 'Consistência', 'Isolamento', 'Durabilidade'][i], { size: 0.3 }); l.position.set(Math.cos(a) * 3.3, 0.9, Math.sin(a) * 3.3); g.add(l);
+        }
+        const tx = [0xff6b8a, 0x7ee081].map((c, i) => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 20), glossy(c)); g.add(s); const l = label(`T${i + 1}`, { size: 0.26 }); g.add(l); return { s, l }; });
+        return { group: g, update(t, k) {
+            const turn = Math.floor(t / 3) % 2, f = (t % 3) / 3;
+            tx.forEach((o, i) => { const side = i ? 1 : -1, mine = i === turn, x = mine ? THREE.MathUtils.lerp(side * 4, side * 1.3, Math.min(1, f * 2)) : side * 4.2; o.s.position.set(x, 2.4 + (mine ? 0 : Math.sin(t * 4) * 0.1), 0); o.l.position.set(x, 3, 0); });
+            shackle.position.y = turn ? 0.28 : 0.38; body.material.color.setHex(f > 0.85 ? 0x7ee081 : 0xffb547);
+            pillars.forEach((p, i) => p.scale.y = THREE.MathUtils.lerp(p.scale.y, i + 1 === k % 5 ? 1.25 : 1, 0.08)); },
+          focus(k) { const i = k % 5; if (!i) return { pos: new THREE.Vector3(0, 4.5, 6), look: new THREE.Vector3(0, 2.4, 0) }; const a = (i - 1) * Math.PI / 2 + Math.PI / 4; return { pos: new THREE.Vector3(Math.cos(a) * 6.5, 3.2, Math.sin(a) * 6.5), look: new THREE.Vector3(Math.cos(a) * 1.9, 1, Math.sin(a) * 1.9) }; }, overview: { pos: new THREE.Vector3(0, 6, 9), look: new THREE.Vector3(0, 1.8, 0) } };
+      },
+      etl(rot) { // fontes → funil (extrair, transformar, carregar) → data warehouse
+        const g = new THREE.Group(), ns = Math.max(1, Math.min(4, rot.length - 1)), srcs = [];
+        for (let i = 0; i < ns; i++) { const m = new THREE.Mesh(rounded(1.2, 0.8, 0.8, 0.12), glossy(PAL[i % PAL.length])); m.position.set(-5, 1 + i * 1.3, (i - (ns - 1) / 2) * 0.6); m.castShadow = true; g.add(m); srcs.push(m); const l = label(rot[i] || `Fonte ${i + 1}`, { size: 0.3 }); l.position.set(-6.6, m.position.y, m.position.z); g.add(l); }
+        const funnel = new THREE.Mesh(new THREE.ConeGeometry(1.4, 2.4, 40, 1, true), new THREE.MeshPhysicalMaterial({ color: 0xa98bff, roughness: 0.2, transparent: true, opacity: 0.6, side: THREE.DoubleSide, clearcoat: 1 })); funnel.rotation.x = Math.PI; funnel.position.set(0, 3, 0); g.add(funnel);
+        const fl = label('Transformar', { size: 0.34 }); fl.position.set(0, 4.7, 0); g.add(fl);
+        const dw = new THREE.Mesh(rounded(2.6, 2.2, 1.8, 0.2), glossy(0x3fe0c5)); dw.position.set(5, 1.2, 0); dw.castShadow = true; g.add(dw);
+        const dl = label(rot[rot.length - 1] || 'Data Warehouse', { size: 0.38 }); dl.position.set(5, 2.9, 0); g.add(dl);
+        const ps = []; for (let i = 0; i < 16; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), glossy(PAL[i % 5 + 1])); g.add(s); ps.push({ s, src: srcs[i % ns], off: i / 16 }); }
+        const A = new THREE.Vector3(0, 4.3, 0), B = new THREE.Vector3(0, 1.8, 0);
+        return { group: g, update(t, k) { ps.forEach(o => { const f = (t * 0.22 + o.off) % 1, p = o.s.position; if (f < 0.4) p.lerpVectors(o.src.position, A, f / 0.4); else if (f < 0.6) p.lerpVectors(A, B, (f - 0.4) / 0.2); else p.lerpVectors(B, dw.position, (f - 0.6) / 0.4); o.s.material.color.setHex(f > 0.6 ? 0x3fe0c5 : PAL[Math.floor(o.off * 16) % 5 + 1]); o.s.rotation.set(t, t, 0); }); funnel.rotation.y = t; },
+          focus(k) { const i = k % (ns + 1); if (i < ns) return { pos: new THREE.Vector3(-3, 3.5, 6), look: srcs[i].position.clone() }; return { pos: new THREE.Vector3(3.5, 3.5, 6.5), look: new THREE.Vector3(4, 1.4, 0) }; }, overview: { pos: new THREE.Vector3(0, 5, 13), look: new THREE.Vector3(0, 2, 0) } };
+      },
+      olap(rot) { // cubo OLAP: fatiar (slice), recortar (dice), detalhar (drill-down)
+        const g = new THREE.Group(), cube = new THREE.Group(), cells = [];
+        for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) for (let z = 0; z < 3; z++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.86, 0.86), glossy(PAL[(x + y + z) % PAL.length])); m.userData.h = new THREE.Vector3(x - 1, y - 1, z - 1); m.position.copy(m.userData.h); m.castShadow = true; cube.add(m); cells.push(m); }
+        cube.position.y = 2.6; g.add(cube);
+        const ops = rot.length ? rot : ['Slice', 'Dice', 'Drill-down'];
+        const tag = new THREE.Group(); g.add(tag); let tagFor = -1;
+        const axes = [['Tempo', [2.4, -1.6, 0]], ['Produto', [0, 0.1, 2.4]], ['Região', [-2.2, 0.2, 0]]].map(([t, p]) => { const l = label(t, { size: 0.28, color: '#bfe9f2' }); l.position.set(p[0], 2.6 + p[1], p[2]); g.add(l); return l; });
+        return { group: g, update(t, k) {
+            const op = k % 3; cube.rotation.y = t * 0.35; cube.rotation.x = 0.35;
+            if (tagFor !== k) { tagFor = k; tag.clear(); const l = label(ops[k % ops.length], { size: 0.45 }); l.position.set(0, 5, 0); tag.add(l); }
+            cells.forEach(m => { const h = m.userData.h, want = h.clone(); let s = 1, dim = false;
+              if (op === 0) { if (h.x === 1) want.x += 1.2 + Math.sin(t * 2) * 0.15; else dim = true; }
+              else if (op === 1) { if (h.x >= 0 && h.y >= 0 && h.z >= 0) want.multiplyScalar(1.25); else dim = true; }
+              else { if (h.x === 1 && h.y === 1 && h.z === 1) { s = 1.6; want.multiplyScalar(1.6); } else dim = true; }
+              m.position.lerp(want, 0.06); m.scale.setScalar(THREE.MathUtils.lerp(m.scale.x, s, 0.06)); m.material.opacity = dim ? 0.25 : 1; m.material.transparent = dim; }); },
+          focus() { return this.overview; }, overview: { pos: new THREE.Vector3(0, 5, 8.5), look: new THREE.Vector3(0, 2.6, 0) } };
+      },
+      // ===== Engenharia e Arquitetura de Software =====
+      clean(rot) { // Clean Architecture: anéis; as dependências sempre apontam para dentro
+        const g = new THREE.Group(), n = Math.max(2, Math.min(5, rot.length)), rings = [];
+        for (let i = 0; i < n; i++) {
+          const r0 = i * 1.15, r1 = r0 + 1.05, m = new THREE.Mesh(i ? new THREE.RingGeometry(r0, r1, 64) : new THREE.CircleGeometry(r1, 64), new THREE.MeshPhysicalMaterial({ color: PAL[i % PAL.length], roughness: 0.3, clearcoat: 1, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+          m.rotation.x = -Math.PI / 2; m.position.y = 0.2 + (n - i) * 0.06; g.add(m); rings.push(m);
+          const l = label(rot[i] || `Camada ${i + 1}`, { size: 0.32 }); l.position.set(0, 0.9, -(r0 + r1) / 2); g.add(l);
+        }
+        const arrows = []; for (let i = 0; i < 6; i++) { const a = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.6, 16), glow(0xfff2a8)); g.add(a); arrows.push({ a, ang: i * Math.PI / 3 }); }
+        const R = n * 1.15 + 0.6;
+        return { group: g, update(t, k) { arrows.forEach(o => { const f = (t * 0.25 + o.ang / 6.28) % 1, r = R * (1 - f) + 0.4; o.a.position.set(Math.cos(o.ang + 0.3) * r, 0.7, Math.sin(o.ang + 0.3) * r); o.a.rotation.set(0, 0, 0); o.a.lookAt(0, 0.7, 0); o.a.rotateX(Math.PI / 2); }); rings.forEach((m, i) => m.position.y = THREE.MathUtils.lerp(m.position.y, 0.2 + (n - i) * 0.06 + (i === k % n ? 0.5 : 0), 0.08)); },
+          focus(k) { const i = k % n, r = i * 1.15 + 0.5; return { pos: new THREE.Vector3(0, 6, r + 5), look: new THREE.Vector3(0, 0.5, -r) }; }, overview: { pos: new THREE.Vector3(0, 9, 8), look: new THREE.Vector3(0, 0, 0) } };
+      },
+      solid(rot) { // SOLID: 5 peças; a que está em foco faz o seu "truque"
+        const g = new THREE.Group(), letters = ['S', 'O', 'L', 'I', 'D'], n = 5, gap = 2.2, x0 = -4.4, blocks = [];
+        for (let i = 0; i < n; i++) {
+          const m = new THREE.Mesh(rounded(1.6, 1.6, 1.2, 0.2), glossy(PAL[i % PAL.length])); m.position.set(x0 + i * gap, 1.1, 0); m.castShadow = true; g.add(m);
+          const L = label(letters[i], { size: 0.9, bg: 'rgba(0,0,0,0)' }); L.position.set(0, 0, 0.75); m.add(L);
+          const l = label(rot[i] || letters[i], { size: 0.3 }); l.position.set(m.position.x, 2.5, 0); g.add(l); blocks.push(m);
+        }
+        return { group: g, update(t, k) { blocks.forEach((m, i) => { const on = i === k % n; m.position.y = THREE.MathUtils.lerp(m.position.y, on ? 1.5 + Math.abs(Math.sin(t * 3)) * 0.4 : 1.1, 0.1); m.rotation.y = on ? t * 1.2 : THREE.MathUtils.lerp(m.rotation.y % (Math.PI * 2), 0, 0.1); }); },
+          focus(k) { const x = x0 + (k % n) * gap; return { pos: new THREE.Vector3(x + 1, 3, 5.5), look: new THREE.Vector3(x, 1.4, 0) }; }, overview: { pos: new THREE.Vector3(0, 4, 11), look: new THREE.Vector3(0, 1.2, 0) } };
+      },
+      bpmn(rot) { // BPMN: início → tarefa → decisão (losango) → dois caminhos → fim, com o token percorrendo
+        const g = new THREE.Group(), y = 1;
+        const P = { s: new THREE.Vector3(-6, y, 0), t1: new THREE.Vector3(-3.5, y, 0), gw: new THREE.Vector3(-0.8, y, 0), a: new THREE.Vector3(2, y, -1.8), b: new THREE.Vector3(2, y, 1.8), j: new THREE.Vector3(4.4, y, 0), e: new THREE.Vector3(6.2, y, 0) };
+        const ev = (p, c, th) => { const m = new THREE.Mesh(new THREE.TorusGeometry(0.42, th, 12, 32), glossy(c)); m.position.copy(p); m.rotation.y = Math.PI / 2; m.rotation.x = 0; g.add(m); };
+        ev(P.s, 0x7ee081, 0.08); ev(P.e, 0xff6b8a, 0.16);
+        const task = (p, c, txt) => { const m = new THREE.Mesh(rounded(1.9, 1.1, 0.6, 0.2), glossy(c)); m.position.copy(p); m.castShadow = true; g.add(m); const l = label(txt, { size: 0.3 }); l.position.set(p.x, p.y + 1.1, p.z); g.add(l); return m; };
+        const t1 = task(P.t1, 0x4aa8ff, rot[0] || 'Tarefa'), ta = task(P.a, 0x3fe0c5, rot[2] || 'Caminho A'), tb = task(P.b, 0xffb547, rot[3] || 'Caminho B');
+        const gw = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), glossy(0xa98bff)); gw.position.copy(P.gw); gw.rotation.set(0, Math.PI / 4, Math.PI / 4); g.add(gw);
+        const gl = label(rot[1] || 'Decisão?', { size: 0.3 }); gl.position.set(P.gw.x, y + 1.1, 0); g.add(gl);
+        const jn = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), glossy(0xa98bff)); jn.position.copy(P.j); jn.rotation.set(0, Math.PI / 4, Math.PI / 4); g.add(jn);
+        const el2 = label(rot[4] || 'Fim', { size: 0.3 }); el2.position.set(P.e.x, y + 1, 0); g.add(el2);
+        const pathA = new THREE.CatmullRomCurve3([P.s, P.t1, P.gw, P.a, P.j, P.e], false, 'catmullrom', 0.1), pathB = new THREE.CatmullRomCurve3([P.s, P.t1, P.gw, P.b, P.j, P.e], false, 'catmullrom', 0.1);
+        [pathA, pathB].forEach(c => g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 120, 0.04, 8), glow(0x2c8fb0))));
+        const tok = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 16), glow(0xfff2a8)); g.add(tok);
+        const nodes = [t1, gw, ta, tb, jn];
+        return { group: g, update(t, k) { const cyc = Math.floor(t / 6), f = (t % 6) / 6; tok.position.copy((cyc % 2 ? pathB : pathA).getPointAt(f)); gw.rotation.y = Math.PI / 4 + t; nodes.forEach((m, i) => m.scale.setScalar(THREE.MathUtils.lerp(m.scale.x, i === k % 5 ? 1.25 : 1, 0.08))); },
+          focus(k) { const p = [P.t1, P.gw, P.a, P.b, P.e][k % 5]; return { pos: new THREE.Vector3(p.x + 1.5, 4, p.z + 6), look: p.clone() }; }, overview: { pos: new THREE.Vector3(0, 8, 10), look: new THREE.Vector3(0, 0.6, 0) } };
+      },
+      micro(rot) { // monólito que se quebra em microsserviços ligados por API
+        const g = new THREE.Group(), n = Math.max(3, Math.min(7, rot.length)), svcs = [];
+        const mono = new THREE.Mesh(rounded(3, 3, 2, 0.2), glossy(0x5a6b7a)); mono.position.y = 1.7; mono.castShadow = true; g.add(mono);
+        const ml = label(rot[0] || 'Monólito', { size: 0.42 }); ml.position.set(0, 3.8, 0); g.add(ml);
+        const gwy = new THREE.Mesh(new THREE.OctahedronGeometry(0.6), glossy(0x3fe0c5)); gwy.position.y = 1.5; g.add(gwy);
+        for (let i = 1; i < n; i++) {
+          const a = (i / (n - 1)) * Math.PI * 2, home = new THREE.Vector3(Math.cos(a) * 4.2, 1, Math.sin(a) * 4.2);
+          const m = new THREE.Mesh(rounded(1.2, 1, 1, 0.15), glossy(PAL[i % PAL.length])); m.castShadow = true; g.add(m);
+          const l = label(rot[i], { size: 0.3 }); g.add(l);
+          const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([home, gwy.position]), new THREE.LineBasicMaterial({ color: 0x2c8fb0, transparent: true, opacity: 0 })); g.add(line);
+          const pk = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 10), glow(0xfff2a8)); g.add(pk);
+          svcs.push({ m, l, home, line, pk });
+        }
+        return { group: g, update(t, k) {
+            const split = k >= 1; mono.scale.setScalar(THREE.MathUtils.lerp(mono.scale.x, split ? 0.01 : 1, 0.05)); mono.visible = mono.scale.x > 0.03; ml.visible = !split; gwy.visible = split; gwy.rotation.y = t;
+            svcs.forEach((o, i) => { const want = split ? o.home : new THREE.Vector3(0, 1.7, 0); o.m.position.lerp(want, 0.05); o.m.visible = split; o.l.visible = split && o.m.position.distanceTo(o.home) < 0.5; o.l.position.set(o.m.position.x, o.m.position.y + 1, o.m.position.z); o.line.material.opacity = split ? 0.8 : 0; o.pk.visible = split; o.pk.position.lerpVectors(o.home, gwy.position, (t * 0.6 + i * 0.3) % 1); o.m.scale.setScalar(THREE.MathUtils.lerp(o.m.scale.x, i + 1 === k % n ? 1.3 : 1, 0.08)); }); },
+          focus(k) { const i = k % n; if (!i || !svcs[i - 1]) return this.overview; const p = svcs[i - 1].home; return { pos: p.clone().multiplyScalar(1.5).add(new THREE.Vector3(0, 3, 3)), look: p.clone() }; }, overview: { pos: new THREE.Vector3(0, 7, 10), look: new THREE.Vector3(0, 1.2, 0) } };
+      },
+      // ===== DevOps =====
+      git(rot) { // galhos do Git: main e develop; features saem e voltam no merge
+        const g = new THREE.Group(), names = rot.length ? rot : ['main', 'develop', 'feature'], n = Math.max(2, Math.min(5, names.length)), lanes = [];
+        const L = 12, x0 = -6;
+        for (let i = 0; i < n; i++) {
+          const z = -i * 1.5, from = i < 2 ? x0 : x0 + 2 + (i - 2) * 2.2, to = i < 2 ? x0 + L : from + 4;
+          const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, to - from, 10), glossy(PAL[i % PAL.length])); tube.rotation.z = Math.PI / 2; tube.position.set((from + to) / 2, 0.8, z); g.add(tube);
+          if (i >= 1) { const base = i === 1 ? 0 : -1.5; [from, to].forEach((x, j) => { if (i === 1 && j === 1) return; const c = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, Math.abs(z - base), 8), glow(0x7fe9ff)); c.rotation.x = Math.PI / 2; c.position.set(x, 0.8, (z + base) / 2); g.add(c); }); }
+          const l = label(names[i], { size: 0.32 }); l.position.set(from - 0.2, 1.5, z); g.add(l);
+          const commits = []; for (let c = 0; c < 6; c++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), glossy(PAL[i % PAL.length])); s.position.set(from + (c + 0.5) * (to - from) / 6, 0.8, z); s.castShadow = true; g.add(s); commits.push(s); }
+          lanes.push({ z, from, to, commits });
+        }
+        return { group: g, update(t, k) { lanes.forEach((ln, i) => { const on = i === k % n; ln.commits.forEach((s, c) => { const grow = ((t * 0.8 - c * 0.5 - i) % 6 + 6) % 6; s.scale.setScalar(THREE.MathUtils.lerp(s.scale.x, (grow < 4 ? 1 : 0.4) * (on ? 1.35 : 1), 0.1)); }); }); },
+          focus(k) { const ln = lanes[k % n]; return { pos: new THREE.Vector3((ln.from + ln.to) / 2, 4, ln.z + 6), look: new THREE.Vector3((ln.from + ln.to) / 2, 0.8, ln.z) }; }, overview: { pos: new THREE.Vector3(0, 8, 8), look: new THREE.Vector3(0, 0.5, -2.5) } };
+      },
+      k8s(rot) { // Kubernetes: nós com pods; um pod cai e o cluster sobe outro no lugar
+        const g = new THREE.Group(), n = Math.max(3, Math.min(5, rot.length)), nodes = [];
+        const cp = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 0.8, 7), glossy(0x326ce5)); cp.position.y = 2.6; cp.castShadow = true; g.add(cp);
+        const cl = label(rot[0] || 'Control plane', { size: 0.38 }); cl.position.set(0, 3.7, 0); g.add(cl);
+        for (let i = 1; i < n; i++) {
+          const a = (i / (n - 1)) * Math.PI * 2 + 0.4, c = new THREE.Vector3(Math.cos(a) * 4.3, 0.4, Math.sin(a) * 4.3);
+          const plat = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 6), glossy(0x1f3b4d)); plat.position.copy(c); plat.receiveShadow = true; g.add(plat);
+          const l = label(rot[i], { size: 0.3 }); l.position.set(c.x, 2.4, c.z); g.add(l);
+          g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([c.clone().setY(0.6), cp.position]), new THREE.LineBasicMaterial({ color: 0x2c8fb0 })));
+          const pods = [0, 1, 2].map(j => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), glossy(PAL[(i + j) % PAL.length])); p.position.set(c.x + (j - 1) * 0.65, 0.85, c.z); p.castShadow = true; g.add(p); return p; });
+          nodes.push({ c, plat, pods });
+        }
+        return { group: g, update(t, k) { cp.rotation.y = t * 0.3; nodes.forEach((nd, i) => { nd.pods.forEach((p, j) => { const ph = ((t * 0.5 + i * 1.3 + j * 2.1) % 6); p.scale.setScalar(ph < 0.6 ? Math.max(0.01, 1 - ph / 0.6) : ph < 1.2 ? (ph - 0.6) / 0.6 : 1); p.rotation.y = t; }); nd.plat.scale.setScalar(THREE.MathUtils.lerp(nd.plat.scale.x, i + 1 === k % n ? 1.2 : 1, 0.08)); }); },
+          focus(k) { const i = k % n; if (!i || !nodes[i - 1]) return { pos: new THREE.Vector3(0, 5.5, 6), look: new THREE.Vector3(0, 2.4, 0) }; const c = nodes[i - 1].c; return { pos: c.clone().multiplyScalar(1.6).setY(3.5), look: c.clone().setY(0.8) }; }, overview: { pos: new THREE.Vector3(0, 8, 10), look: new THREE.Vector3(0, 1, 0) } };
+      },
+      piramide(rot) { // pirâmide de testes: muitos unitários na base, poucos de ponta a ponta no topo
+        const g = new THREE.Group(), n = Math.max(2, Math.min(4, rot.length)), lv = [];
+        for (let i = 0; i < n; i++) {
+          const rb = 3.2 - i * (2.6 / n), rt = 3.2 - (i + 1) * (2.6 / n), h = 1.1;
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 4, 1), glossy(PAL[i % PAL.length])); m.rotation.y = Math.PI / 4; m.position.y = 0.55 + i * (h + 0.12); m.castShadow = true; g.add(m);
+          const l = label(rot[i] || ['Unitários', 'Integração', 'Ponta a ponta'][i] || `Nível ${i + 1}`, { size: 0.34 }); l.position.set(rb + 1.2, m.position.y, 0); g.add(l); lv.push(m);
+        }
+        const dots = []; for (let i = 0; i < 18; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), glow(0x7ee081)); g.add(s); dots.push({ s, lvl: i < 11 ? 0 : i < 16 ? 1 : n - 1, off: Math.random() }); }
+        return { group: g, update(t, k) { lv.forEach((m, i) => { m.position.x = THREE.MathUtils.lerp(m.position.x, i === k % n ? -0.6 : 0, 0.08); m.material.emissive = new THREE.Color(i === k % n ? PAL[i % PAL.length] : 0); m.material.emissiveIntensity = 0.3; }); dots.forEach(o => { const lvl = Math.min(o.lvl, n - 1), r = 3.2 - lvl * (2.6 / n) + 0.2, a = t * (1.2 - lvl * 0.3) + o.off * 6.28; o.s.position.set(Math.cos(a) * r * 0.8, 0.55 + lvl * 1.22, Math.sin(a) * r * 0.8); }); },
+          focus(k) { const y = 0.55 + (k % n) * 1.22; return { pos: new THREE.Vector3(4.5, y + 2.5, 6), look: new THREE.Vector3(0, y, 0) }; }, overview: { pos: new THREE.Vector3(5, 5, 9), look: new THREE.Vector3(0.8, 1.8, 0) } };
+      },
+      // ===== Segurança =====
+      cia(rot) { // tríade CIA: confidencialidade, integridade e disponibilidade protegendo o dado
+        const g = new THREE.Group(), core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 1), glossy(0xffe08a)); core.position.y = 2; core.castShadow = true; g.add(core);
+        const names = [rot[0] || 'Confidencialidade', rot[1] || 'Integridade', rot[2] || 'Disponibilidade'], vs = [];
+        for (let i = 0; i < 3; i++) {
+          const a = i * Math.PI * 2 / 3 - Math.PI / 2, p = new THREE.Vector3(Math.cos(a) * 3.4, 1, Math.sin(a) * 3.4);
+          const m = new THREE.Mesh(new THREE.SphereGeometry(0.7, 32, 24), glossy(PAL[i])); m.position.copy(p); m.castShadow = true; g.add(m);
+          const l = label(names[i], { size: 0.32 }); l.position.set(p.x, 2.2, p.z); g.add(l); vs.push({ m, p });
+        }
+        for (let i = 0; i < 3; i++) g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(vs[i].p, vs[(i + 1) % 3].p), 1, 0.06, 8), glow(0x3fe0c5)));
+        const att = new THREE.Mesh(new THREE.TetrahedronGeometry(0.3), glossy(0xff6b8a)); g.add(att);
+        const al = label(rot[3 + 0] || '', { size: 0.28, color: '#ffd6df' }); g.add(al);
+        return { group: g, update(t, k) { core.rotation.y = t * 0.6; const i = k % 3, v = vs[i].p, out = v.clone().multiplyScalar(2.2).setY(2.5), f = (t * 0.5) % 1; att.position.lerpVectors(out, v.clone().setY(1.2), Math.min(1, f * 1.4)); att.scale.setScalar(f > 0.7 ? Math.max(0.01, (1 - f) * 3) : 1); att.rotation.set(t * 3, t * 2, 0); al.visible = !!rot[3 + i]; if (rot[3 + i]) { al.position.copy(out).setY(3.2); } vs.forEach((o, j) => o.m.scale.setScalar(THREE.MathUtils.lerp(o.m.scale.x, j === i ? 1.3 : 1, 0.08))); },
+          focus(k) { const p = vs[k % 3].p; return { pos: p.clone().multiplyScalar(2.3).setY(3.8), look: p.clone().multiplyScalar(0.6).setY(1.4) }; }, overview: { pos: new THREE.Vector3(0, 7, 9), look: new THREE.Vector3(0, 1.4, 0) } };
+      },
+      cripto(rot) { // criptografia: a mensagem passa pelo cadeado, vira embaralhada e só abre com a chave certa
+        const g = new THREE.Group();
+        const box = (p, c, txt) => { const m = new THREE.Mesh(rounded(1.6, 1.2, 1, 0.15), glossy(c)); m.position.copy(p); m.castShadow = true; g.add(m); const l = label(txt, { size: 0.32 }); l.position.set(p.x, p.y + 1.1, p.z); g.add(l); return m; };
+        const A = new THREE.Vector3(-5, 1, 0), B = new THREE.Vector3(5, 1, 0);
+        box(A, 0x4aa8ff, rot[0] || 'Remetente'); box(B, 0x7ee081, rot[rot.length - 1] && rot.length > 1 ? rot[rot.length - 1] : 'Destinatário');
+        const lock = new THREE.Group(), body = new THREE.Mesh(rounded(1.3, 1.1, 0.6, 0.15), glossy(0xffb547)), sh = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.11, 12, 28, Math.PI), glossy(0xc9d6df));
+        sh.position.y = 0.55; lock.add(body, sh); lock.position.set(0, 1.4, 0); g.add(lock);
+        const mids = rot.slice(1, -1).slice(0, 3); const ml = mids.map((m, i) => { const l = label(m, { size: 0.3 }); l.position.set((i - (mids.length - 1) / 2) * 2.6, 3.4, 0); g.add(l); return l; });
+        const keyG = new THREE.Group(), kh = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.07, 10, 20), glossy(0xffe08a)), ks = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.09, 0.09), glossy(0xffe08a));
+        ks.position.x = 0.6; keyG.add(kh, ks); keyG.position.set(3.4, 2.6, 0.6); g.add(keyG);
+        const msg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.06), glossy(0xffffff)); g.add(msg);
+        return { group: g, update(t, k) { const f = (t * 0.18) % 1, p = msg.position;
+            if (f < 0.4) { p.lerpVectors(A.clone().setY(1.4), lock.position, f / 0.4); msg.material.color.setHex(0xffffff); msg.rotation.set(0, 0, 0); }
+            else { p.lerpVectors(lock.position, B.clone().setY(1.4), (f - 0.4) / 0.6); const scr = f < 0.85; msg.material.color.setHex(scr ? 0x6a5acd : 0xffffff); msg.rotation.set(scr ? t * 6 : 0, scr ? t * 4 : 0, 0); }
+            sh.position.y = f > 0.35 && f < 0.45 ? 0.75 : 0.55; keyG.rotation.x = f > 0.8 ? t * 6 : 0; keyG.position.x = THREE.MathUtils.lerp(keyG.position.x, f > 0.75 ? 4.3 : 3.4, 0.1);
+            ml.forEach((l, i) => { const b = l.userData.b || (l.userData.b = l.scale.clone()); l.scale.lerp(b.clone().multiplyScalar(i === k - 1 ? 1.25 : 1), 0.1); }); },
+          focus(k) { if (!k) return { pos: new THREE.Vector3(-3, 3.5, 6), look: A.clone() }; if (k > mids.length) return { pos: new THREE.Vector3(3, 3.5, 6), look: B.clone() }; return { pos: new THREE.Vector3(0, 3.6, 6.5), look: new THREE.Vector3(0, 1.8, 0) }; }, overview: { pos: new THREE.Vector3(0, 5, 11), look: new THREE.Vector3(0, 1.5, 0) } };
+      },
+      oauth(rot) { // OAuth2/OIDC/SSO: usuário, app, servidor de identidade e API trocando código e token
+        const g = new THREE.Group(), who = [rot[0] || 'Usuário', rot[1] || 'Aplicação', rot[2] || 'Keycloak', rot[3] || 'API'];
+        const pos = [new THREE.Vector3(-4, 1, 2.5), new THREE.Vector3(-4, 1, -2.5), new THREE.Vector3(4, 1, -2.5), new THREE.Vector3(4, 1, 2.5)];
+        const geo = [new THREE.SphereGeometry(0.8, 32, 24), rounded(1.6, 1.1, 1, 0.15), new THREE.CylinderGeometry(0.9, 0.9, 1.4, 6), rounded(1.6, 1.1, 1, 0.15)];
+        const acts = who.map((w, i) => { const m = new THREE.Mesh(geo[i], glossy(PAL[i])); m.position.copy(pos[i]); m.castShadow = true; g.add(m); const l = label(w, { size: 0.34 }); l.position.set(pos[i].x, 2.4, pos[i].z); g.add(l); return m; });
+        const route = [0, 1, 2, 0, 2, 1, 2, 1, 3, 1]; // pedido → login → consentimento → código → troca por token → acesso à API
+        const tok = new THREE.Mesh(new THREE.OctahedronGeometry(0.25), glow(0xffe08a)); g.add(tok);
+        const tl = label('código', { size: 0.26 }); g.add(tl); const tl2 = label('token', { size: 0.26, color: '#7ee081' }); g.add(tl2);
+        return { group: g, update(t, k) { const seg = (t * 0.6) % (route.length - 1), i = Math.floor(seg), f = seg - i; tok.position.lerpVectors(pos[route[i]], pos[route[i + 1]], f).setY(1.8 + Math.sin(f * Math.PI) * 1.2); tok.rotation.y = t * 3; const hasTok = i >= 5; tok.material.color.setHex(hasTok ? 0x7ee081 : 0xffe08a); tl.visible = !hasTok && i >= 3; tl2.visible = hasTok; (hasTok ? tl2 : tl).position.copy(tok.position).add(new THREE.Vector3(0, 0.55, 0)); acts.forEach((m, j) => m.scale.setScalar(THREE.MathUtils.lerp(m.scale.x, j === k % 4 ? 1.25 : 1, 0.08))); },
+          focus(k) { const p = pos[k % 4]; return { pos: p.clone().multiplyScalar(1.5).setY(4.5), look: p.clone() }; }, overview: { pos: new THREE.Vector3(0, 9, 9), look: new THREE.Vector3(0, 1, 0) } };
       }
     };
 
@@ -4413,7 +4631,7 @@ ${material}
       card.querySelector('.v3d-tit').textContent = c.titulo || '';
       card.querySelector('.v3d-sub').textContent = script.titulo || '';
       card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
-      [...chapsEl.children].forEach((b, k) => b.classList.toggle('on', k === i));
+      [...chapsEl.children].forEach((b, k) => { b.classList.toggle('on', k === i); if (k === i) b.scrollIntoView?.({ inline: 'center', block: 'nearest' }); });
       camPos.copy(cur.overview.pos).add(new THREE.Vector3(4, 3, 4)); camLook.copy(cur.overview.look);
     }
     // mostra o capítulo i, fala f (a narração de fora chama isto quando começa cada frase)
@@ -4430,10 +4648,13 @@ ${material}
       if (target) {
         // celular em pé: afasta a câmera para caber tudo na tela
         const far = W() < H() ? 1.5 : 1, want = target.look.clone().add(target.pos.clone().sub(target.look).multiplyScalar(far));
-        camPos.lerp(want, 0.025); camLook.lerp(target.look, 0.04);
+        // suaviza pelo tempo real: a câmera chega no mesmo ritmo em celular rápido ou lento
+      const dt = Math.min(0.25, (now - (frame.last || now)) / 1000), a1 = 1 - Math.pow(0.975, dt * 60), a2 = 1 - Math.pow(0.96, dt * 60);
+      camPos.lerp(want, a1); camLook.lerp(target.look, a2);
       }
       const sway = new THREE.Vector3(Math.sin(t * 0.25) * 0.6, Math.sin(t * 0.35) * 0.2, 0);
-      camera.position.copy(camPos).add(sway); camera.lookAt(camLook);
+      frame.last = now;
+    camera.position.copy(camPos).add(sway); camera.lookAt(camLook);
       dust.rotation.y = t * 0.02;
       renderer.render(scene, camera);
       requestAnimationFrame(frame);
@@ -4456,7 +4677,21 @@ ${material}
   • "banco" = dados, armazenamento, tabelas, backup, replicação.
   • "tempo" = linha do tempo, evolução, histórico, versões, prazos;
   • "nuvem" = computação em nuvem, serviços (IaaS/PaaS/SaaS), SaaS, sincronização de dispositivos;
-  • "conteineres" = contêineres, Docker, Kubernetes, módulos ou componentes empacotados num mesmo host.
+  • "conteineres" = contêineres e Docker (imagens, Dockerfile, docker-compose) num mesmo host;
+  • "er" = modelagem relacional, MER/DER, chaves primária e estrangeira, JOIN, normalização (rótulos = nomes das tabelas);
+  • "acid" = transação, ACID, concorrência, commit/rollback (1º rótulo = o registro; depois Atomicidade, Consistência, Isolamento, Durabilidade);
+  • "etl" = ETL/ELT, integração de dados, Data Warehouse (rótulos = fontes de dados; o ÚLTIMO = o destino, ex.: Data Warehouse);
+  • "olap" = cubo OLAP, BI, modelagem dimensional (rótulos = operações: Slice, Dice, Drill-down…);
+  • "clean" = Clean Architecture, arquitetura hexagonal/cebola (1º rótulo = o anel de DENTRO, ex.: Entidades, e segue para fora);
+  • "solid" = princípios SOLID (exatamente 5 rótulos, na ordem S, O, L, I, D);
+  • "bpmn" = BPMN, workflow, fluxo com decisão (rótulos: tarefa, decisão, caminho A, caminho B, fim);
+  • "micro" = monólito × microsserviços, SOA (1º rótulo = o monólito; os outros = os serviços);
+  • "git" = Git, branches, Gitflow, merge (rótulos = nomes dos branches: main, develop, feature…);
+  • "k8s" = Kubernetes, orquestração, pods, autoescala (1º rótulo = control plane; os outros = nós);
+  • "piramide" = pirâmide de testes, TDD, estratégias de teste (da BASE para o topo: unitários, integração, ponta a ponta);
+  • "cia" = tríade confidencialidade, integridade e disponibilidade (3 rótulos; pode juntar até 3 ameaças depois);
+  • "cripto" = criptografia, chave simétrica/assimétrica, hash, assinatura e certificado digital (1º = remetente, os do meio = conceitos, último = destinatário);
+  • "oauth" = autenticação e autorização, OAuth2, OIDC, SAML, SSO, Keycloak (rótulos: usuário, aplicação, servidor de identidade, API).
   Varie as cenas quando o conteúdo permitir.
 - "rotulos": 2 a 6 nomes CURTOS (no máximo 3 palavras), na mesma ordem em que a narração fala deles. Em "escudo", o 1º é o que é protegido e os outros são as ameaças. Em "rede", "nuvem" e "conteineres", o 1º é o centro (servidor, nuvem ou host).
 - "falas": 3 a 5 frases curtas (até 25 palavras), em português do Brasil, didáticas, como um professor narrando. A 1ª apresenta o capítulo; da 2ª em diante, cada frase explica um rótulo, na ordem.
